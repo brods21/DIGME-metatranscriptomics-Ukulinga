@@ -14,8 +14,6 @@ output:
 knitr::opts_chunk$set(echo = TRUE)
 
 
-
-
 ```
 
 ## R Markdown
@@ -26,9 +24,10 @@ When you click the **Knit** button a document will be generated that includes bo
 
 # setup 
 ## load packages 
-```{r , results = "hide"}
+```{r , results = "hide", warning = FALSE}
 rm(list=ls())
 
+library(here)
 library(tidyverse) # not working right now. 
 library(readr)
 library(pheatmap) #
@@ -40,6 +39,7 @@ library(broom)
 library(lme4)
 library(bbmle)
 library(ggpubr)
+library(ggridges)
 library(performance)
 library(see)
 library(lmerTest)
@@ -49,46 +49,110 @@ library(readxl)
 library(EnhancedVolcano)
 library(pals)
 library(svglite)
-library(emojifont)
 library(showtext)
 library(ggthemes)
 library(GGally)
 library(ggordiplots)
+library(ggplotify)
+library(pairwiseAdonis)
+library(patchwork)
+library(cowplot)
+library(ggpp)
+library(ggalluvial)
+library(deeptime)
+library(ggtext)
+library(geomtextpath)
+
+# big color palette 
+# from https://stackoverflow.com/questions/9563711/r-color-palettes-for-many-data-classes 
+c23 <- c(
+  "dodgerblue2", "#E31A1C", # red
+  "green4",
+  "#6A3D9A", # purple
+  "#FF7F00", # orange
+  "black", 
+  "skyblue2", "#FB9A99", # lt pink
+  "palegreen2",
+  "#CAB2D6", # lt purple
+  "#FDBF6F", # lt orange
+  "gray70", 
+  "maroon", "orchid1", "deeppink1", "blue1", "steelblue4",
+  "darkturquoise", "green1", "yellow4", "yellow3",
+  "darkorange4", "brown"
+)
+c34 <- c(
+  # --- Your Original 24 ---
+  "dodgerblue2", "#E31A1C", "green4", "#6A3D9A", "#FF7F00", 
+  "black", "skyblue2", "#FB9A99", "palegreen2", "#CAB2D6", 
+  "#FDBF6F", "gray70", "maroon", "orchid1", "deeppink1", 
+  "blue1", "steelblue4", "darkturquoise", "green1", "yellow4", 
+  "yellow3", "darkorange4", "brown",
+  
+  # --- 10 Distinct Additions ---
+  "gold1",          # 1. Vibrant, rich metallic gold (brighter than yellow4)
+  "darkgreen",      # 2. Very deep forest green (contrasts with green4/palegreen2)
+  "mediumpurple1",  # 3. Mid-tone lavender/periwinkle
+  "khaki",          # 4. Light tan/cream-yellow
+  "navy",           # 5. Ultra-dark midnight blue (darker than steelblue4/blue1)
+  "salmon",         # 6. Distinct pinkish-orange coral
+  "olivedrab",      # 7. Earthy, muted yellow-green 
+  "plum4",          # 8. Dark, rich dusty-purple/eggplant
+  "cyan",           # 9. Ultra-bright neon blue-green
+  "saddlebrown"   ,  # 10. Deep, warm reddish-chestnut brown
+  "thistle"
+)
+
+
+
+
 
 ```
 
 ## bring in custom or modified functions
 ```{r , results = "hide"}
 
-source("/Users/caitlinbroderick/Documents/DIGME/metatranscriptomics/DIGME_RNA_functionsModified.R")
-source("/Users/caitlinbroderick/Documents/DIGME/metatranscriptomics/ggordisurf_mod.R")
+source(here("Scripts/DIGME_RNA_functionsModified.R"))
+source(here("Scripts/ggordisurf_mod.R"))
 
 # Get the current date
 current_date <- Sys.Date()
 
+here::i_am("Scripts/DIGME metatranscriptomics analysis code.Rmd")
 
 ```
 
 
-## bring in data 
+# bring in metdata
+```{r}
+meta <- read.csv(here ("L1/Ukulinga_Metadata_full.csv") )
+```
+
+
+## bring in KEGG data 
 
 ```{r,include = F}
-setwd("/Users/caitlinbroderick/Documents/DIGME/metatranscriptomics") 
 
-# normalized, un-filtered counts 
-counts_init <- read.csv("L1/deseq_normalized_counts_072125.csv")
+# normalized, un-filtered counts - KEGG
+counts_init <- read.csv( here ("L1/deseq_normalized_counts2026-10-05.csv") ) 
 length(unique(counts_init$KO)) # this should be 12295
 
-# READ IN METADATA
-meta_new  = read.csv ("L0/metadata.csv" )
-
 # raw read counts per sample
-readcount_raw <- read.table("L0/raw_rna_counts.txt", header = TRUE)
+readcount_raw <- read.table(here ("L0/raw_rna_counts.txt") , header = TRUE)
 readcount_raw$Sample = gsub("_R.*", "", readcount_raw$sampleFR) 
-write.csv (readcount_raw , "ReadCounts_For_NCBI.csv", row.names = F)
+#write.csv (readcount_raw , "ReadCounts_For_NCBI.csv", row.names = F)
+length(unique(readcount_raw$Sample))
 readcount_raw_sum = readcount_raw %>% group_by (Sample) %>% summarize (totalreads = sum (reads))
 
+```
 
+
+# bring in CAZy data
+```{r,include = F}
+
+# normalized, un-filtered counts - KEGG
+cazy_init <- read.csv( here ("L1/deseq_normalized_counts_CAZy2026-10-05.csv") ) 
+length(unique(cazy_init$cazy)) # this should be 136
+cazylist <- unique(cazy_init$cazy)
 
 ```
 
@@ -96,14 +160,39 @@ readcount_raw_sum = readcount_raw %>% group_by (Sample) %>% summarize (totalread
 
 ```{r}
 #bring in extra files- all kegg pathway, level 2, KOdescriptions. etc. 
-ko_level2_init  <- read.csv("L1/Extra files for analysis/ko_path_level2.csv")
-ko_desc <- read.csv("L1/Extra files for analysis/ko_descriptions.csv")
-pathway_to_ko_init <- read.csv("L1/Extra files for analysis/KEGG KO to pathway.csv")
+ko_level2_init  <- read.csv(here ("L0/Extra files for analysis/ko_path_level2.csv") )
+ko_desc <- read.csv(here ("L0/Extra files for analysis/ko_descriptions.csv") )
+pathway_to_ko_init <- read.csv(here ("L0/Extra files for analysis/KEGG KO to pathway.csv") )
 pathway_to_ko<- pathway_to_ko_init %>% filter(!str_detect(Pathway, "ko"))
-pathways_desc <- read.csv("L1/Extra files for analysis/kegg pathways.csv")
+pathways_desc <- read.csv(here ("L0/Extra files for analysis/kegg pathways.csv") )
+
+# bring in CAZy descriptions
+cazy_classes <- read.csv(here ("L0/Extra files for analysis/cazy_classes_reference.csv") )
+
+
+cazy_wClass <- cazy_init %>% 
+  select (cazy ) %>% 
+  mutate (CAZy_Class_Acronym = gsub("[^[:alpha:]]", "", cazy) )  %>% 
+            merge (cazy_classes, by = "CAZy_Class_Acronym") %>% 
+  select (-CAZy_Class_Acronym)  %>% distinct()
+
+
+# make a descriptions column.
+both_desc <-  rbind (ko_desc ,  
+                     (data.frame (KO = cazylist , 
+                                         ko_description = cazylist ))  )%>% 
+                     dplyr::rename (gene = KO, desc =ko_description  )
 
 # sporulation genes. 
-spor = read.csv("L1/Extra files for analysis/Li2022SporulationGenes.csv")
+spor = read.csv( here ("L0/Extra files for analysis/Li2022SporulationGenes.csv") )
+
+spor2 = as.data.frame(spor$KO)
+names(spor2)[1] = "KO"
+spor2$Level.2 = "Sporulation"
+
+
+# make a combined 
+
 ```
 
 
@@ -112,73 +201,130 @@ spor = read.csv("L1/Extra files for analysis/Li2022SporulationGenes.csv")
 ```{r}
 readcount_raw_sum %>% summarize (mean_reads = mean (totalreads),
                                  max_reads = max (totalreads),
-                                 min_reads = min(totalreads) ) %>%  round ()%>% t()%>%  knitr::kable(caption = "Sequencing read statistics" )
+                                 min_reads = min(totalreads) ) %>%  
+  round ()%>% t()%>%  knitr::kable(caption = "Sequencing read statistics" )
 ```
 
-## Metadata and column management 
+## column management 
 
 ```{r}
-
-plot (meta_new $TargetGWC, meta_new$ActualGWC)
-
-hist(meta_new$ActualWP)
-
-library(ggridges)
-meta_new %>% ggplot (aes (x = ActualWP, y = RainTrt, fill = RainTrt)) +
+meta %>% ggplot (aes (x = ActualWP, y = RainTrt, fill = RainTrt)) +
   scale_fill_manual(values = c( "#3281fb",  "#fb9900")) +
   geom_density_ridges(
     jittered_points = TRUE ,alpha = 0.5, scale = 1) + 
   theme_bw(base_size = 16) +
   scale_x_continuous(expand = c(0, 0)) +
   ylab(NULL) +
-   scale_y_discrete(expand = c(0, 0) , limits=rev) 
+  scale_y_discrete(expand = c(0, 0) , limits=rev) 
 
-
-meta_new %>% ggplot (aes (x = logWP, y = RainTrt, fill = RainTrt)) +
+meta %>% ggplot (aes (x = logWP, y = RainTrt, fill = RainTrt)) +
   scale_fill_manual(values = c( "#3281fb",  "#fb9900")) +
   geom_density_ridges(
     jittered_points = TRUE ,alpha = 0.5, scale = 1) + 
   theme_bw(base_size = 16) +
   scale_x_continuous(expand = c(0, 0)) +
   ylab(NULL) +
-   scale_y_discrete(expand = c(0, 0) , limits=rev) 
-
-
+  scale_y_discrete(expand = c(0, 0) , limits=rev) 
 ```
 # co2 flux with water potential in A and D
 ## look at co2 flux curves
 ```{r}
-meta_new$graphlab = dplyr::recode(meta_new$RainTrt, Ambient="(a)" , Drought = "(b)")
-co2_fig = meta_new %>% ggplot(aes(x=ActualWP, y=CO2_eq)) +  # much better
-  geom_vline(xintercept = 15, linetype = "dashed", color = "pink") +
-  geom_smooth(method = "lm") +
-  geom_point(aes (color = WP_categorical, shape = RainTrt), fill = "white", size = 2, stroke=1.25 ) +
-  #geom_vline(xintercept = 0.5, linetype = "dashed", color = "green") +
+meta$graphlab = dplyr::recode(meta$RainTrt, Ambient="(a)" , Drought = "(b)")
+
+#     old way water potential 
+
+# co2_fig = meta %>% ggplot(aes(x=ActualWP, y=CO2_eq)) +  # much better
+#   geom_vline(xintercept = 15, linetype = "dashed", color = "pink") +
+#   geom_smooth(method = "lm") +
+#   geom_point(aes (color = WP_categorical, shape = RainTrt), fill = "white", size = 2, stroke=1.25 ) +
+#   #geom_vline(xintercept = 0.5, linetype = "dashed", color = "green") +
+#   coord_cartesian(ylim = c(0, 300), 
+#                   clip = 'off') +
+#   geom_text (aes (x = 500, y = 300, label = paste (graphlab, RainTrt, sep = " ")) ,hjust=0)  +
+#   scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) +
+#   scale_color_manual(values = c ("#B2432FFF", "#3A6589FF") , name = "WP") +
+#   scale_shape_manual(values = c(16,24), name = "Trt") +
+#   theme_clean_mod() +
+#   annotate (geom = "text", label = "Dry", x = 50, y = 5, vjust=0, color = "#B2432FFF") +
+#   annotate (geom = "text", label = "Wet", x = 2, y = 5,vjust=0,  color = "#3A6589FF") +
+#   theme(
+#     strip.text.x = element_text(color = "white" )  ,
+#     legend.background = element_rect(fill = "transparent", colour = NA),
+#     legend.position = c(.2, .9),
+#     legend.justification = c("right", "top"),
+#     legend.box.just = "left", 
+#     legend.text = element_text(size = 8, face = "italic"),
+#     legend.title = element_text(size = 9, face = "italic")) +
+#   labs(
+#          colour = "WP",
+#          shape = "Trt"
+#         ) +
+#   xlab( "Water potential (MPa)")  +
+#   scale_y_continuous( expression(CO["2"]~flux ~ (mu~g/ gC / h))) +
+#   facet_grid(~RainTrt)
+
+co2_fig = meta %>% ggplot(aes(x=ActualWP, y=CO2_eq)) +  # much better
+  geom_smooth(method = "lm" ,aes (fill = RainTrt) , color = "black") +
+  geom_point(aes (color = RainTrt, shape = RainTrt), fill = "white", size = 2, stroke=1.25 ) +
   coord_cartesian(ylim = c(0, 300), 
-                  clip = 'off') +
-  geom_text (aes (x = 500, y = 300, label = paste (graphlab, RainTrt, sep = " ")) ,hjust=0)  +
+                  clip = 'on') +
   scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) +
-  scale_color_manual(values = c ("#B2432FFF", "#3A6589FF") , name = "WP") +
-  scale_shape_manual(values = c(16,24), name = "Trt") +
-  theme_clean_mod() +
-  annotate (geom = "text", label = "Dry", x = 50, y = 5, vjust=0, color = "#B2432FFF") +
-  annotate (geom = "text", label = "Wet", x = 2, y = 5,vjust=0,  color = "#3A6589FF") +
+  scale_shape_manual(values = c(16,24), name = "Treatment") +
+  scale_color_manual ( values = c( "#3281fb",  "#fb9900") , name = "Treatment") +
+    scale_fill_manual ( values = c( "#3281fb",  "#fb9900") , name = "Treatment") +
+  geom_text_npc( aes(npcx = 0.75, npcy = 0.1), 
+                 label = "atop(italic(R)^2 == 0.40, italic(P) == 0.002)" , hjust = 0, vjust = 0, parse = T  ) +
+  geom_text_npc(aes(npcx = 0.1, npcy = 0.9),    hjust = 0, vjust = 0, parse = TRUE ,
+    label = 'bold("(" * A * ")") ~ ~ ~ CO[2] ~ flux ~ (mu * g / gC / h)' ) +
+  theme_clean_mod(base_size = 9) +
   theme(
-    strip.text.x = element_text(color = "white" )  ,
     legend.background = element_rect(fill = "transparent", colour = NA),
-    legend.position = c(.2, .9),
-    legend.justification = c("right", "top"),
+    legend.position = "inside",
+     legend.position.inside = c(0.2, 0.7),
     legend.box.just = "left", 
-    legend.text = element_text(size = 8, face = "italic"),
-    legend.title = element_text(size = 9, face = "italic")) +
-  labs(
-         colour = "WP",
-         shape = "Trt"
-        ) +
-  
-  xlab( "Water potential (bars)")  +
-  scale_y_continuous( expression(CO["2"]~flux ~ (mu~g/ gC / h))) +
-  facet_grid(~RainTrt)
+    ) +
+  xlab( "Water potential (MPa)")  +
+  scale_y_continuous( expression(CO["2"]~flux ~ (mu~g/ gC / h))  ) 
+
+mbc_fig = meta %>% ggplot(aes(x=ActualWP, y=MBC)) +  
+  geom_point(aes (color = RainTrt, shape = RainTrt), fill = "white", size = 2, stroke=1.25 ) +
+  scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) +
+  scale_shape_manual(values = c(16,24), name = "Treatment") +
+  scale_color_manual ( values = c( "#3281fb",  "#fb9900") , name = "Treatment") +
+  geom_text_npc( aes(npcx = 0.75, npcy = 0.1), 
+                 label = "atop(italic(R)^2 == 0.13, italic(P) > 0.005)" , hjust = 0, vjust = 0, parse = T  ) +
+  geom_text_npc( aes(npcx = 0.1, npcy = 0.82),  
+                 label = "atop (bold('(B)') * ~ ~ ~ Microbial~biomass ~C ,~(mg~ C/g ~soil) )" , hjust = 0, vjust = 0, parse = T  ) +
+
+  theme_clean_mod(base_size = 9) +
+   theme(
+    #strip.text.x = element_text(color = "white" )  ,
+    legend.background = element_rect(fill = "transparent", colour = NA),
+     legend.position = "none" ) + 
+  xlab(NULL) +
+   xlab( "Water potential (MPa)")  +
+  ylab(NULL)
+  #scale_y_continuous( expression(CO["2"]~flux ~ (mu~g/ gC / h)))
+
+qco2_fig = meta %>% ggplot(aes(x=ActualWP, y=qCO2)) +  # much better
+  geom_smooth(method = "lm" ,aes (fill = RainTrt) , color = "black" , show.legend = F) +
+  geom_point(aes (color = RainTrt, shape = RainTrt), fill = "white", size = 2, stroke=1.25 ) +
+  geom_text_npc( aes(npcx = 0.75, npcy = 0.1), 
+                 label = "atop(italic(R)^2 == 0.38, italic(P) < 0.001)" , hjust = 0, vjust = 0, parse = T  ) +
+  geom_text_npc( aes(npcx = 0.1, npcy = 0.9), 
+                 label = "bold('(C)') * ~ ~ ~  qCO2" , hjust = 0, vjust = 0, parse = T ) +
+  scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) +
+  scale_shape_manual(values = c(16,24), name = "Treatment") +
+  scale_color_manual ( values = c( "#3281fb",  "#fb9900") , name = "Treatment") +
+    scale_fill_manual ( values = c( "#3281fb",  "#fb9900") , name = "Treatment") +
+  theme_clean_mod(base_size = 9) +
+  theme(
+    legend.background = element_rect(fill = "transparent", colour = NA),
+     legend.position = "none") + # c(.2, .9),
+  xlab( "Water potential (MPa)")  +
+  ylab(NULL)
+
+ggarrange (co2_fig , mbc_fig ,qco2_fig , nrow = 1 )
 
 
 showtext_auto()
@@ -186,34 +332,30 @@ showtext_opts(dpi = 300)
 
 co2_fig
 
-# Create the filename with the date
-fig1Name <- paste0("Figures/Figure_1_", current_date, ".png")
+allfig <- ggarrange (co2_fig , mbc_fig ,qco2_fig , nrow = 1 )
 
-ggsave (fig1Name, co2_fig ,  width =7, height = 4, unit = "in", dpi = 300)
 
-#
-# Save as SVG
-ggsave("Figures/Figure_1.svg", plot = co2_fig, width =7, height = 4, dpi = 300)
+ggsave(here ("Figures/Figure_1.pdf" ), plot = allfig, width =10, height = 3.5, dpi = 300)
 
 ```
 ## average co2 flux per category
 
 ```{r}
-meta_new %>% group_by(WP_categorical) %>% summarize (`CO2 flux (mean)` =mean (CO2_eq), `CO2 flux (SD)` = sd (CO2_eq) )%>%    knitr::kable(  digits = 2, caption = "CO2 flux per category"  )
+meta %>% group_by(WP_categorical) %>% summarize (`CO2 flux (mean)` =mean (CO2_eq), `CO2 flux (SD)` = sd (CO2_eq) )%>%    knitr::kable(  digits = 2, caption = "CO2 flux per category"  )
 ```
 ## for supplemental - look at MBC and qCO2 (biomass-corrected CO2 flux) in ambient nad drought as a function of WP
 ```{r, fig.width = 4, fig.height = 6, warnings = F}
 # look at MBC = supplemental
-mbc_fig =meta_new %>% ggplot(aes(x=ActualWP, y=MBC)) +  # clear trends ?
+mbc_fig =meta %>% ggplot(aes(x=ActualWP, y=MBC)) +  # clear trends ?
   geom_point() + #geom_smooth() +
   scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) +
   xlab(bquote(~Log[10] ~ "Water potential (bars)")  )+
   theme_clean_mod() +
   ylab ("Microbial biomass C") +
-  facet_grid(~RainTrt) # there we go., 
+  facet_grid(~RainTrt) # 
 
 # look at qCO2
-qCO2_fig =meta_new %>% ggplot(aes(x=ActualWP, y=qCO2)) +  # HMMMMM, ,,,,
+qCO2_fig =meta %>% ggplot(aes(x=ActualWP, y=qCO2)) +  # HMMMMM, ,,,,
   geom_point() + geom_smooth(method = "lm") +
    scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) +
   theme_clean_mod() +
@@ -223,7 +365,7 @@ qCO2_fig =meta_new %>% ggplot(aes(x=ActualWP, y=qCO2)) +  # HMMMMM, ,,,,
 
 
 # look at CO2
-MBC_CO2 = meta_new %>% ggplot(aes(y=CO2_eq, x=MBC)) +  # HMMMMM, ,,,,
+MBC_CO2 = meta %>% ggplot(aes(y=CO2_eq, x=MBC)) +  # HMMMMM, ,,,,
   geom_point() + geom_smooth(method = "lm") +
   theme_clean_mod() +
   xlab("MBC" )+
@@ -233,69 +375,54 @@ mbc_co2_fig = ggarrange (mbc_fig, qCO2_fig  ,MBC_CO2, nrow=3 , labels = c ("(a)"
 
 
 # Create the filename with the date
-figS1Name <- paste0("Figures/Supplementary_Figure_1_", current_date, ".png")
+figS1Name <- paste0(here ("Figures/Supplementary_Figure_1_" ), current_date, ".png") 
 
 ggsave (figS1Name, mbc_co2_fig ,  width =4, height = 7, unit = "in", dpi = 300)
  
-
-
 
 ```
 ### models for CO2 flux
 
 ```{r}
-mod_forflux = lmer(CO2_eq~poly(logWP,2)*RainTrt + (1|plot), data =meta_new)
+mod_forflux = lmer(CO2_eq~poly(logWP,2)*RainTrt + (1|plot), data =meta)
 summary(mod_forflux) # this says the linear is fine, no quad, nointeraction....
-
-mod_forflux_cat = lmer(CO2_eq~WP_categorical*RainTrt + (1|plot), data =meta_new)  # using category
-summary(mod_forflux_cat)
-pairs(emmeans(mod_forflux_cat, pairwise~RainTrt|WP_categorical , infer=T))
-pairs(emmeans(mod_forflux_cat, pairwise~WP_categorical|RainTrt , infer=T)) # again - WP, not treatment
+r.squaredGLMM(mod_forflux )
 
  
-mod_forflux_lin = lmer(CO2_eq~logWP*RainTrt + (1|plot), data =meta_new) # linear only model
+mod_forflux_lin = lmer(CO2_eq~logWP*RainTrt + (1|plot), data =meta) # linear only model
 summary(mod_forflux_lin ) # this says the linear is fine, no trt, no interaction....
 r.squaredGLMM(mod_forflux_lin) 
 
-mod_formbc = lmer(MBC~poly(logWP,2)*RainTrt + (1|plot), data =meta_new) 
+mod_formbc = lmer(MBC~poly(logWP,2)*RainTrt + (1|plot), data =meta) 
 summary(mod_formbc ) # no trend. 
+
+summary(mod_formbc ) 
 r.squaredGLMM(mod_formbc) 
 
-mod_forqco2 = lmer(qCO2~poly(logWP,2)*RainTrt + (1|plot), data =meta_new)
+mod_formbc_lin = lmer(MBC~logWP*RainTrt + (1|plot), data =meta) # linear only model
+summary(mod_formbc_lin ) # this says the linear is fine, no trt, no interaction....
+r.squaredGLMM(mod_formbc_lin) 
+
+mod_forqco2 = lmer(qCO2~poly(logWP,2)*RainTrt + (1|plot), data =meta)
 summary(mod_forqco2 ) # this says the linear is fine, no interaction....
 r.squaredGLMM(mod_forflux) 
 
-mod_forqco2_lin = lmer(qCO2~logWP*RainTrt + (1|plot), data =meta_new)
+mod_forqco2_lin = lmer(qCO2~logWP*RainTrt + (1|plot), data =meta)
 summary(mod_forqco2_lin ) # this says the linear is fine, no interaction....
 r.squaredGLMM(mod_forqco2_lin) 
 
 
 # does MBC affect co2 flux
-mod_MBC_CO2_andwp = lmer(CO2_eq~MBC*poly(logWP,2)*RainTrt + (1|plot), data =meta_new) 
+mod_MBC_CO2_andwp = lmer(CO2_eq~MBC*logWP*RainTrt + (1|plot), data =meta) 
 summary(mod_MBC_CO2_andwp ) # no trend with MBC
 
 
 # does MBC affect co2 flux
-mod_MBC_CO2 = lmer(CO2_eq~MBC*RainTrt + (1|plot), data =meta_new) 
+mod_MBC_CO2 = lmer(CO2_eq~MBC*RainTrt + (1|plot), data =meta) 
 summary(mod_MBC_CO2 ) # no trend with MBC
 r.squaredGLMM(mod_formbc) 
 
-# summary(cut(meta_new$CO2_eq, 2, include.lowest = TRUE) )
-#   # [34.8,159]  (159,283] 
-#     #      26         10 
-# 
-# summary(cut(meta_new$ActualWP, 2, include.lowest = TRUE) )
-# 
-#  summary(cut(meta_new$logWP, 2, include.lowest = TRUE) )
-#  #[-2.83,-1.34] (-1.34,0.149] 
-#     #       12            24 
-#  
-#  
-#  
-# km = kmeans (meta_new %>% ungroup %>%  select (CO2_eq) ,2)
-# table (km$cluster )
-
-meta_new %>% ggplot(aes(x=ActualWP, y=CO2_eq)) +  # much better
+meta %>% ggplot(aes(x=ActualWP, y=CO2_eq)) +  # much better
   geom_vline(xintercept = 339, linetype = "dashed", color = "pink") +
   geom_hline(yintercept = 159, linetype = "dashed", color = "pink") +
   geom_smooth(method = "lm") +
@@ -308,8 +435,8 @@ meta_new %>% ggplot(aes(x=ActualWP, y=CO2_eq)) +  # much better
   scale_color_manual(values = c ("#B2432FFF", "#3A6589FF") , name = "WP") +
   scale_shape_manual(values = c(16,24), name = "Trt") +
   theme_clean_mod() +
-  annotate (geom = "text", label = "Dry", x = 50, y = 5, vjust=0, color = "#B2432FFF") +
-  annotate (geom = "text", label = "Wet", x = 2, y = 5,vjust=0,  color = "#3A6589FF") +
+  ggplot2::annotate (geom = "text", label = "Dry", x = 50, y = 5, vjust=0, color = "#B2432FFF") +
+  ggplot2::annotate (geom = "text", label = "Wet", x = 2, y = 5,vjust=0,  color = "#3A6589FF") +
   theme(
     strip.text.x = element_text(color = "white" )  ,
     legend.background = element_rect(fill = "transparent", colour = NA),
@@ -323,26 +450,84 @@ meta_new %>% ggplot(aes(x=ActualWP, y=CO2_eq)) +  # much better
          shape = "Trt"
         ) +
   
-  xlab(bquote(~Log[10] ~ "Water potential (bars)")  )+
+  xlab(bquote(~Log[10] ~ "Water potential (MPa)")  )+
   scale_y_continuous( expression(CO["2"]~flux ~ (mu~g/ gC / h))) +
   facet_grid(~RainTrt)
 
 
 ```
-# Set up analyses for transcript abundance
-## merge files 
+
+
+
+
+###################
+# DESEQ2 files - KO
+###################
+## gene-level results: bring in two sets of DESEQ2 results 
 
 ```{r}
-counts = merge (counts_init, meta_new, by = "CoreUniqueID")
-setdiff( meta_new$CoreUniqueID, unique (gsub ( "_S.*", "" , counts_init$CoreUniqueID) ) )
-# playing around -counts correlated with WP?
-counts_total_eachwp = counts %>% group_by(ActualWP) %>% summarize(sum = sum(deseq_counts)) 
-plot(counts_total_eachwp$ActualWP, counts_total_eachwp$sum) # hmmm
-plot(-log(counts_total_eachwp$ActualWP), counts_total_eachwp$sum) # better
-cor.test(-log(counts_total_eachwp$ActualWP), counts_total_eachwp$sum) # good. 
+
+# Bring in combined deseq results. 
+#deseq_all_init_old = read.csv(here ("L2/DESeq2_genes_ALL2026-10-03.csv") )
+#deseq_all_init = read.csv(here ("L2/Deseq_genes_with_significance_categories.csv") )
+deseq_all_kegg_init <- read.csv (here ("L2/Deseq_response_categories_kegg2026-10-20.csv"))
+deseq_all_kegg= merge(deseq_all_kegg_init, ko_desc, by = "KO", all.x =T) 
+
+deseq_all_kegg = deseq_all_kegg %>% 
+  mutate (sig_in_any_way = case_when (
+   ( coalesce (direction_amb!= "n/s linear trend" , FALSE)|
+     coalesce ( direction_drt!="n/s linear trend" , FALSE)|
+     coalesce ( quadratic_amb!="not sig quad" , FALSE)|
+     coalesce( quadratic_drt!="not sig quad" , FALSE))   ~    "yes",
+    .default = "no"  ) ) %>% dplyr::rename (description = ko_description )
+
+table (deseq_all_kegg$sig_in_any_way)
+
+deseq_kegg_siginanyway <- deseq_all_kegg %>% 
+  filter (sig_in_any_way == "yes")
+
+```
+
+
+# bring in deseq cazy results 
+```{r}
+
+# Bring in combined deseq results. cazy
+deseq_all_cazy<- read.csv (here ("L2/Deseq_response_categories_cazy2026-10-21.csv")) %>% dplyr::rename(cazy=KO)
+
+deseq_all_cazy$description <- deseq_all_cazy$cazy
+
+deseq_all_cazy = deseq_all_cazy %>% 
+  mutate (sig_in_any_way = case_when (
+   ( coalesce (direction_amb!= "n/s linear trend" , FALSE)|
+     coalesce ( direction_drt!="n/s linear trend" , FALSE)|
+     coalesce ( quadratic_amb!="not sig quad" , FALSE)|
+     coalesce( quadratic_drt!="not sig quad" , FALSE))   ~
+      "yes",
+    .default = "no"
+  )
+)
+
+table (deseq_all_cazy$sig_in_any_way)
+# this is all old. 
+
+deseq_cazy_siginanyway <- deseq_all_cazy %>% 
+  filter (sig_in_any_way == "yes")
+
+unique(deseq_cazy_siginanyway$cazy)
+
+dim (deseq_all_cazy)
+dim (deseq_all_kegg)
+names (deseq_all_cazy)
+names (deseq_all_kegg)
+
+```
+
+#### create and clean up CATEGORIES: KEGG, CAZy enzyme classes!
+```{r}
 
 # get rid groups we dont care about! Human related
-# RIGHT NOW ALSO TAKINGOUT global and overview maps!!!! too broad to be useful...
+# RIGHT NOW ALSO TAKING OUT global and overview maps!!!! too broad to be useful...
 ko_level2 <-  ko_level2_init  %>%  filter ( Level.1 != "Human Diseases"  &
                                               Level.1 != "Drug Development" &
                                               Level.2 != "Global and overview maps" &
@@ -361,11 +546,56 @@ spor2 = as.data.frame(spor$KO)
 names(spor2)[1] = "KO"
 spor2$Level.2 = "Sporulation"
 ko_level2_wspore = rbind((ko_level2 %>% select(KO,Level.2)), spor2)
+names (ko_level2_wspore )
+cazy_wClass
+# make a combo cazy
+both_Class <- rbind (ko_level2_wspore %>% dplyr::rename (gene=KO, Category=Level.2),
+                    cazy_wClass%>% select (cazy,CAZy_Class_Name) %>%  dplyr::rename (gene=cazy, Category = CAZy_Class_Name))
 
-#sporgrep = ko_desc %>% filter(grepl("porulation",ko_description) )
 
+```
+
+
+Manage kegg columns 
+```{r}
+counts_init$CoreUniqueID = gsub("_S.*", "", counts_init$SampleID)
+unique (counts_init$CoreUniqueID)
+counts = merge (counts_init, meta, by = "CoreUniqueID")
+setdiff( meta$CoreUniqueID, unique (gsub ( "_S.*", "" , counts_init$CoreUniqueID) ) )
+badones <- c (1649 ,1654 ,1660 ,1679)
+meta %>% filter (CoreUniqueID %in%  badones)
+# these are the samples that did not amplify
+counts_total_eachwp = counts %>% group_by(ActualWP) %>% summarize(sum = sum(deseq_counts)) 
+plot(counts_total_eachwp$ActualWP, counts_total_eachwp$sum) # hmmm
+plot(-log(counts_total_eachwp$ActualWP), counts_total_eachwp$sum) # better
+cor.test(-log(counts_total_eachwp$ActualWP), counts_total_eachwp$sum) # good. 
+```
+
+
+
+Manage cazy  columns
+```{r}
+cazy_init$CoreUniqueID = gsub("_S.*", "", cazy_init$SampleID)
+counts_cazy = merge (cazy_init, meta, by = "CoreUniqueID")
+setdiff( meta$CoreUniqueID, unique (gsub ( "_S.*", "" , cazy_init$CoreUniqueID) ) )
+
+# these are the samples that did not amplify
+cazy_total_eachwp = counts %>% group_by(ActualWP) %>% summarize(sum = sum(deseq_counts)) 
+plot(cazy_total_eachwp$ActualWP, cazy_total_eachwp$sum) # hmmm
+plot(-log(cazy_total_eachwp$ActualWP), cazy_total_eachwp$sum) # better
+cor.test(-log(cazy_total_eachwp$ActualWP), cazy_total_eachwp$sum) # good. 
+
+```
+
+
+
+merge KO counts with LEVEL 2 assignments
+and calculate total category gene transcript abundance !!!!
+```{r}
 # merge KO counts with LEVEL 2 assignments
 ko_counts_lev2 = merge(counts, ko_level2_wspore, by = "KO")
+
+
 
 
 # finally, count up relative abundance for each level 2 within each sample
@@ -379,15 +609,40 @@ lev2_sums$relabun = lev2_sums$Lev2Count / lev2_sums$totalLev2Counts * 100
 
 plot(lev2_sums$Lev2Count, lev2_sums$relabun) # okay so pretty damn close
 cor.test(lev2_sums$Lev2Count, lev2_sums$relabun) # 99 percent correlation. 
-
 ```
+
+
+Merge cazy gene counts to larger CATEGOREIES categories
+and CALCULATE TOTAL GENE TRANSCRIPTS  per category
+  NOTE THAT RELATIVE ABUNDANCE is relative to total CAZy counts.
+```{r}
+
+cazy_counts_lev2 = merge(counts_cazy, cazy_wClass %>% select(cazy, CAZy_Class_Name), by = "cazy")
+
+# finally, count up relative abundance for each level 2 within each sample
+# ..... do we want to do relative abundance???? consider just using sum. 
+caz_totalcounts_wlevel2 = cazy_counts_lev2 %>% group_by(SampleID,RainTrt, plot,logWP,ActualWP,  WP_categorical,MBC,qCO2,CO2_eq) %>% summarize(totalLev2Counts = sum(deseq_counts))
+
+caz_lev2_sums_init = cazy_counts_lev2 %>% group_by(SampleID,CAZy_Class_Name) %>% summarize(Lev2Count = sum(deseq_counts))
+
+cazy_lev2_sums = merge(caz_lev2_sums_init, caz_totalcounts_wlevel2  )
+cazy_lev2_sums$relabun = cazy_lev2_sums$Lev2Count / cazy_lev2_sums$totalLev2Counts * 100
+
+plot(cazy_lev2_sums$Lev2Count, cazy_lev2_sums$relabun) # eh
+cor.test(cazy_lev2_sums$Lev2Count, cazy_lev2_sums$relabun) # 99 percent correlation. 
+```
+
+
 
 ## correlation to remove extremely highly correlated categories - redundant?
 
 ```{r}
-Lev2 = unique(lev2_sums$Level.2)
 
-lev2_sums_wide <- lev2_sums  %>% 
+names(lev2_sums)
+names (cazy_lev2_sums)
+Lev2_BOTH <- rbind(lev2_sums , cazy_lev2_sums %>% dplyr::rename (Level.2=CAZy_Class_Name))
+Lev2 = unique(Lev2_BOTH$Level.2)
+lev2_sums_wide <- Lev2_BOTH  %>% 
   dplyr::select (c(SampleID, RainTrt, logWP, ActualWP, WP_categorical,CO2_eq, qCO2, Level.2, Lev2Count)) %>% 
   pivot_wider(names_from = "Level.2", values_from = "Lev2Count", values_fill = 0)
 
@@ -412,17 +667,388 @@ colnames(lev2_sums_sitexsp_nocor) # no aging,  no chromosome , these are good on
 setdiff(colnames(lev2_sums_sitexsp), colnames(lev2_sums_sitexsp_nocor))
 
 # make long that also has no cor. 
-lev2_sums_nocor = lev2_sums %>% filter(Level.2 %in%  colnames(lev2_sums_sitexsp_nocor))
-dim(lev2_sums)
-dim(lev2_sums_nocor)
-length(unique(lev2_sums$Level.2))
-length(unique(lev2_sums_nocor$Level.2))
+lev2_BOTH_nocor = Lev2_BOTH %>% filter(Level.2 %in%  colnames(lev2_sums_sitexsp_nocor))
+
+lev2_BOTH_nocor  = lev2_BOTH_nocor %>%  
+  mutate (Analysis = case_when (Level.2 %in% cazy_classes$CAZy_Class_Name ~ "CAZy", 
+                     Level.2 %in%  ko_level2_wspore$Level.2 ~ "KEGG" ) )
+
+ourcategories <- unique (lev2_BOTH_nocor $Level.2) 
+
+ourcategories
+assigned_colors <- setNames(c34, ourcategories)
+
+
+# dim(lev2_sums)
+# dim(lev2_sums_nocor)
+# length(unique(Lev2_BOTH$Level.2))
+# length(unique(lev2_sums_nocor$Level.2))
+# unique(lev2_sums_nocor$Level.2)
+
+
 
 #GGally::ggpairs(lev2_sums_sitexsp_nocor) +theme_bw()
 ```
-## create a site x species matrix. species = KEGG KO geness
+
+
+Link up categories with DESEQ!! results
+
+# filter counts to be in sig, and merge with lev 2 - KEGG
+```{r}
+# filter for gene abundances that were sig in DESEQ
+counts_insig <- counts %>% filter (KO %in% deseq_kegg_siginanyway$KO )
+
+# filter for gene abundances that were sig in DESEQ, with LEVEL 2!!!
+ko_level2_wspore_nocor =  ko_level2_wspore  %>% filter (Level.2 %in% lev2_BOTH_nocor$Level.2 )
+counts_insig_wLev2 <- merge(counts_insig , ko_level2_wspore_nocor , by = "KO", all.x=TRUE) # merge with KO
+
+# number of genes detected in each trt in each category. 
+# this includes RARE genes that were filtered out, 
+ko_counts_lev2 %>% 
+  filter (deseq_counts != 0 ) %>% 
+  group_by (Level.2, RainTrt) %>%  
+  summarise(distinct_count = n_distinct(KO))
+
+
+# Link up the "sig in any way" with lev 2
+deseq_kegg_siginanyway_lev2 <- deseq_kegg_siginanyway %>% 
+  merge(  ko_level2_wspore_nocor , by = "KO", all.x=TRUE) %>%  # merge with KO
+      # RENAME!!!! so can be joined with kegg.
+  dplyr::rename (gene=KO, Category = Level.2) %>% 
+  mutate (Analysis = "KEGG")
+
+# Link everything not just sig with lev 2
+deseq_kegg_lev2 <- deseq_all_kegg %>% 
+  merge(  ko_level2_wspore_nocor , by = "KO", all.x=TRUE) %>%  # merge with KO
+      # RENAME!!!! so can be joined with kegg.
+  dplyr::rename (gene=KO, Category = Level.2) %>% 
+  mutate (Analysis = "KEGG")
+```
+
+# basically do the same but with cazy.
 ```{r}
 
+counts_cazy_insig <- counts_cazy %>% filter (cazy %in% deseq_cazy_siginanyway$cazy )
+unique(counts_cazy_insig$cazy)
+
+counts_cazy_lev2 <- counts_cazy %>% 
+  mutate (CAZy_Class_Acronym = gsub("[^a-zA-Z]", "", cazy) ) %>% 
+  merge (cazy_classes %>% 
+           dplyr::select (CAZy_Class_Acronym, CAZy_Class_Name), by = "CAZy_Class_Acronym") %>% 
+    dplyr::rename (Category = CAZy_Class_Name) %>% 
+    dplyr::select (-CAZy_Class_Acronym)
+
+deseq_cazy_siginanyway_lev2 <- deseq_cazy_siginanyway %>% 
+  mutate (CAZy_Class_Acronym = gsub("[^a-zA-Z]", "", cazy) ) %>% 
+  merge (cazy_classes %>% 
+           dplyr::select (CAZy_Class_Acronym, CAZy_Class_Name), by = "CAZy_Class_Acronym") %>% 
+    dplyr::rename (Category = CAZy_Class_Name, gene = cazy) %>% 
+    dplyr::select (-CAZy_Class_Acronym) %>% 
+  mutate(Analysis = "CAZy")
+
+# ALL. not just sig. 
+deseq_cazy_lev2 <- deseq_all_cazy %>% 
+  mutate (CAZy_Class_Acronym = gsub("[^a-zA-Z]", "", cazy) ) %>% 
+  merge (cazy_classes %>% 
+           dplyr::select (CAZy_Class_Acronym, CAZy_Class_Name), by = "CAZy_Class_Acronym") %>% 
+    dplyr::rename (Category = CAZy_Class_Name, gene = cazy) %>% 
+    dplyr::select (-CAZy_Class_Acronym) %>% 
+  mutate(Analysis = "CAZy")
+
+```
+
+
+# combine deseq all for cazy and kegg 
+
+```{r}
+deseq_ALL_lev2 <- bind_rows(deseq_kegg_lev2 ,deseq_cazy_lev2 ) %>% dplyr::select (-X)
+names (deseq_ALL_lev2)
+deseq_ALL_lev2_long <- deseq_ALL_lev2  %>%
+  rename_with(~ str_replace(., "_Compare_slopes_linear$", "_Compare_slopes_amb"), contains("Compare_slopes_linear")) %>%
+  rename_with(~ str_replace(., "_Compare_slopes_drought$", "_Compare_slopes_drt"), contains("Compare_slopes_drought")) %>%
+  pivot_longer(
+    cols = ends_with(c("_amb", "_drt")),
+    names_to = c(".value", "treatment"),
+    names_pattern = "(.*)_(amb|drt)$"
+  ) %>%
+  mutate(RainTrt = recode(treatment, "amb" = "Ambient", "drt" = "Drought"))
+
+
+names (deseq_ALL_lev2_long)
+table (deseq_ALL_lev2_long$quadratic)
+deseq_ALL_lev2
+
+
+
+
+
+```
+combine only the sig. 
+```{r}
+deseq_BOTH_siginanyway <- bind_rows (deseq_kegg_siginanyway %>% 
+                                       dplyr::rename (gene = KO) %>% 
+                                       mutate (Analysis = "KEGG"),
+                                       deseq_cazy_siginanyway  %>% 
+                                       dplyr::rename (gene = cazy) %>% 
+                                       mutate (Analysis = "CAZy")) %>% 
+                                 select (-X)
+
+deseq_BOTH_siginanyway_lev2 <- merge (deseq_BOTH_siginanyway, both_Class, by = "gene", all.x = T)
+
+# 
+# deseq_BOTH_siginanyway_lev2 == deseq_ALL_siginanyway_lev2
+```
+
+
+# New grid figure. 
+
+```{r}
+
+# Response types split by treatment (excluding total_genes)
+df_responses <- deseq_ALL_lev2_long %>%
+  filter (Category %in%  deseq_BOTH_siginanyway_lev2 $Category) %>%  # only keep cats with any sig genes!!!
+  drop_na(Category, Analysis, RainTrt) %>%
+  group_by(Analysis, Category, RainTrt) %>%
+  summarise(
+    lin_inc_count = sum(!str_detect(direction, "n/s|not sig") & log2FoldChange_Linear > 0, na.rm = TRUE),
+    lin_inc_hump  = sum(!str_detect(direction, "n/s|not sig") & log2FoldChange_Linear > 0 & str_detect(quadratic, "Hump"), na.rm = TRUE),
+    lin_inc_u     = sum(!str_detect(direction, "n/s|not sig") & log2FoldChange_Linear > 0 & str_detect(quadratic, "U shaped"), na.rm = TRUE),
+    lin_inc_LFC   = mean(log2FoldChange_Linear[!str_detect(direction, "n/s|not sig") & log2FoldChange_Linear > 0], na.rm = TRUE),
+    
+    lin_dec_count = sum(!str_detect(direction, "n/s|not sig") & log2FoldChange_Linear < 0, na.rm = TRUE),
+    lin_dec_hump  = sum(!str_detect(direction, "n/s|not sig") & log2FoldChange_Linear < 0 & str_detect(quadratic, "Hump"), na.rm = TRUE),
+    lin_dec_u     = sum(!str_detect(direction, "n/s|not sig") & log2FoldChange_Linear < 0 & str_detect(quadratic, "U shaped"), na.rm = TRUE),
+    lin_dec_LFC   = mean(log2FoldChange_Linear[!str_detect(direction, "n/s|not sig") & log2FoldChange_Linear < 0], na.rm = TRUE),
+    
+    quad_only_count = sum(str_detect(direction, "n/s|not sig") & str_detect(quadratic, "Hump|U shaped"), na.rm = TRUE),
+    quad_only_hump  = sum(str_detect(direction, "n/s|not sig") & str_detect(quadratic, "Hump"), na.rm = TRUE),
+    quad_only_u     = sum(str_detect(direction, "n/s|not sig") & str_detect(quadratic, "U shaped"), na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  pivot_longer(
+    cols = c(lin_inc_count, lin_dec_count, quad_only_count),
+    names_to = "Gene_Group",
+    values_to = "gene_count"
+  ) %>%
+  mutate(
+    RainTrt_Facet = as.character(RainTrt),
+    fill_LFC = case_when(
+      Gene_Group == "lin_inc_count" ~ lin_inc_LFC,
+      Gene_Group == "lin_dec_count" ~ lin_dec_LFC,
+      TRUE ~ NA_real_
+    ),
+    Gene_Group_Label = case_when(
+      Gene_Group == "lin_inc_count"   ~ "Linear\nIncreasing",
+      Gene_Group == "lin_dec_count"   ~ "Linear\nDecreasing",
+      Gene_Group == "quad_only_count" ~ "Quadratic\nOnly"
+    )
+  )
+
+
+deseq_BOTH_siginanyway_lev2
+
+#### FINAL!!!!! gets counts overall in own column.
+
+df_total_overall <- deseq_ALL_lev2_long %>%
+  filter (RainTrt == "Ambient") %>% 
+  filter (Category %in%  deseq_BOTH_siginanyway_lev2 $Category) %>%  # only keep cats with any sig genes!!!
+  drop_na(Category, Analysis) %>%
+  group_by(Analysis, Category) %>%
+  summarise(
+    gene_count = n(),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    Gene_Group = "total_genes",
+    Gene_Group_Label = "Total\nGenes",
+    RainTrt_Facet = "Overall", # Leftmost facet header
+    fill_LFC = NA_real_,
+    lin_inc_hump = NA_integer_, lin_inc_u = NA_integer_,
+    lin_dec_hump = NA_integer_, lin_dec_u = NA_integer_,
+    quad_only_hump = NA_integer_, quad_only_u = NA_integer_
+  )
+length(unique(df_total_overall$Category))
+length(unique(df_total_overall$Category))
+
+
+# 3. Combine both datasets, clean NAs, and set factor levels
+hybrid_summary_split <- bind_rows(df_total_overall, df_responses) %>%
+  # Remove explicit NA facets
+  drop_na(Category, Analysis) %>%
+  filter(!is.na(RainTrt_Facet)) %>%
+  mutate(
+    fill_LFC = ifelse(is.nan(fill_LFC), NA, fill_LFC),
+    cell_label = case_when(
+      gene_count == 0 ~ "0",
+      Gene_Group == "total_genes"     ~ sprintf("<b>%d</b>", gene_count),
+      Gene_Group == "lin_inc_count"   ~ sprintf("<b>%d</b> (%d ∩ / %d ∪)", gene_count, lin_inc_hump, lin_inc_u),
+      Gene_Group == "lin_dec_count"   ~ sprintf("<b>%d</b> (%d ∩ / %d ∪)", gene_count, lin_dec_hump, lin_dec_u),
+      Gene_Group == "quad_only_count" ~ sprintf("<b>%d</b> (%d ∩ / %d ∪)", gene_count, quad_only_hump, quad_only_u)
+    ),
+    Gene_Group_Label = factor(
+      Gene_Group_Label, 
+      levels = c("Total\nGenes", "Linear\nIncreasing", "Linear\nDecreasing", "Quadratic\nOnly")
+    ),
+    # Force "Overall" to render first, then remaining treatment factors
+    RainTrt_Facet = factor(
+      RainTrt_Facet, 
+      levels = c("Overall", setdiff(unique(df_responses$RainTrt_Facet), c("Overall", NA)))
+    )
+  )
+
+assigned_colors1 <- assigned_colors[names(assigned_colors) %in% hybrid_summary_split$Category]
+names(assigned_colors1  )
+
+
+# grid plot with legend
+grid_dig4_forlegend = ggplot(hybrid_summary_split, aes(x = Gene_Group_Label, y = Category, fill = fill_LFC)) +
+  geom_tile(color = "white", linewidth = 0.5) +
+  geom_richtext(
+    aes(label = cell_label),
+    color = "black", size = 3.0,
+    fill = NA, label.color = NA,
+    label.padding = unit(0, "lines"),
+    lineheight = 0.95
+  ) +
+  facet_grid(
+    Analysis ~ RainTrt_Facet, 
+    scales = "free", 
+    space = "free",
+    drop = TRUE # Removes empty facet panels with missing factor combinations
+  ) +
+  scale_y_discrete(limits = rev) +
+  scale_fill_gradient2(
+    low = '#F14B3B', mid = "#F7F7F7", high = "#2166AC",   
+    midpoint = 0, na.value = '#f5f5f5', 
+    name = "Mean Linear LFC\n(<0 Dry | >0 Wet)"  ) +
+  theme_minimal(base_size = 12) +
+  labs(  x = "Response Type", y = "Functional Category") +
+  theme(
+    panel.grid = element_blank(),
+    axis.text.x = element_text(angle = 0, hjust = 0.5, size = 8.5, fontface = "bold", lineheight = 0.9),
+    strip.background = element_rect(fill = "grey92", color = NA),
+    strip.text = element_text(face = "bold", size = 10),
+    panel.spacing = unit(0.8, "lines"),
+    legend.position = "left"
+  )
+legend <- get_legend(grid_dig4_forlegend )
+
+
+# grid plot without legend
+grid_dig4 = ggplot(hybrid_summary_split, aes(x = Gene_Group_Label, y = Category, fill = fill_LFC)) +
+  geom_tile(color = "white", linewidth = 0.5) +
+  geom_richtext(
+    aes(label = cell_label),
+    color = "black", size = 3.0,
+    fill = NA, label.color = NA,
+    label.padding = unit(0, "lines"),
+    lineheight = 0.95
+  ) +
+  facet_grid(
+    Analysis ~ RainTrt_Facet, 
+    scales = "free", 
+    space = "free",
+    drop = TRUE # Removes empty facet panels with missing factor combinations
+  ) +
+  scale_y_discrete(limits = rev) +
+  #scale_y_discrete(labels = named_labels) +
+  scale_fill_gradient2(
+    low = '#F14B3B', mid = "#F7F7F7", high = "#2166AC",   
+    midpoint = 0, na.value = '#f5f5f5', 
+    name = "Mean Linear LFC\n(<0 Dry | >0 Wet)"  ) +
+  theme_minimal(base_size = 12) +
+  labs(  x = "Response Type", y = "Functional Category") +
+  theme(
+    panel.grid = element_blank(),
+    axis.text.x = element_text(angle = 0, hjust = 0.5, size = 8.5, fontface = "bold", lineheight = 0.9),
+    strip.background = element_rect(fill = "grey92", color = NA),
+    strip.text = element_text(face = "bold", size = 10),
+    panel.spacing = unit(0.8, "lines"),
+    legend.position = "none"
+    
+  )
+
+grid_dig4
+
+# change colors !
+g <- ggplotGrob(grid_dig4)
+axis_indices <- grep("^axis-l", g$layout$name)
+
+for (idx in axis_indices) {
+  axis_obj <- g$grobs[[idx]]
+  modify_text_gp <- function(node) {
+    if (inherits(node, "text") && !is.null(node$label)) {
+      lbls <- as.character(node$label)
+      cols <- assigned_colors1[lbls]
+      cols[is.na(cols)] <- node$gp$col
+      node$gp$col <- cols
+      return(node)
+    }
+    if (!is.null(node$children) && length(node$children) > 0) {
+      for (child_name in names(node$children)) {
+        node$children[[child_name]] <- modify_text_gp(node$children[[child_name]])
+      }
+    }
+    if (!is.null(node$grobs) && length(node$grobs) > 0) {
+      for (i in seq_along(node$grobs)) {
+        node$grobs[[i]] <- modify_text_gp(node$grobs[[i]])
+      }
+    }
+    
+    return(node)
+  }
+  
+  # apply colors
+  g$grobs[[idx]] <- modify_text_gp(axis_obj)
+}
+
+volc <- deseq_ALL_lev2_long %>% 
+  filter (direction != "n/s linear trend" ) %>% 
+    mutate (short1 = gsub("\\;.*", "", description) ) %>% 
+   mutate (short2 = str_remove(short1, "^E\\d+(\\.\\d+)*,\\s*")) %>% 
+  mutate (short = gsub(",.*", "", short2) ) %>% 
+  ggplot (aes (y= padj_Linear, x = log2FoldChange_Linear, color = Category)) +
+   geom_vline(xintercept = 0, linetype = "dotdash", color = "grey30", stroke = 0.5) +
+  geom_point (aes (shape = Analysis), max.overlaps = 10)  +
+  ggrepel::geom_text_repel (aes (label = short), max.overlaps = 30, show.legend = FALSE, size = 2.5)  +
+  scale_color_manual (values = assigned_colors) +
+  theme_clean_mod() +
+  facet_wrap(~RainTrt,nrow = 2) +
+   xlab(bquote(Linear~log[2] ~ "fold change")) + 
+  ylab ("Adjusted p-value") +
+  theme(
+    shape = "none",
+    legend.position = "none",
+    legend.key.spacing.y = unit(2, "pt"),
+    legend.key.spacing.x = unit(2, "pt"),
+    legend.key.size = unit(0.16, "cm"),
+    aspect.ratio = 1 
+  )
+
+volc 
+ggsave(here ("Figures/volc.pdf" ), plot = volc, width =12, height = 9, dpi = 300)
+
+big_fig4_aligned <-cowplot::align_plots(g,volc,
+                                        align = "v", axis = "tb")
+
+big_fig4 <- cowplot::plot_grid(legend, big_fig4_aligned [[1]], big_fig4_aligned [[2]],  rel_widths = c(.35,2,1) ,nrow = 1, labels = c("","(A)", "(B)") )
+big_fig4
+
+
+ggsave(here ("Figures/Figure_4_big.pdf" ), plot =big_fig4 , width =16.5, height = 9)
+
+deseq_BOTH_siginanyway_lev2 %>% filter (str_detect( description , "blgX"))
+
+```
+
+
+###########
+ overall composition of functional genes: NMDS and PERMANOVA
+###########
+ 
+## create a site x species matrix. species = KEGG KO geness
+```{r}
+unique(lev2_BOTH_nocor$Level.2)
 goodmeta_names = c("SampleID","RainTrt","logWP","WP_categorical", "CO2_eq","qCO2", "plot")
 # do not limit only to ones with level 2
 sitexsp_wmeta <- counts %>% dplyr::select(c(SampleID,RainTrt,logWP,WP_categorical,CO2_eq,qCO2,plot,KO,deseq_counts)) %>% 
@@ -431,39 +1057,67 @@ sitexsp_wmeta <- counts %>% dplyr::select(c(SampleID,RainTrt,logWP,WP_categorica
 ko_list = unique(counts$KO)
 
 sitexsp <- sitexsp_wmeta %>% select(all_of(ko_list))
-#column_to_rownames(sitexsp$SampleID)
 
 sitexsp_metadata <- sitexsp_wmeta %>% select(all_of(goodmeta_names))
+
+keep_ko = colSums (sitexsp!=0) > 3
+table( keep_ko) # this is correct. 
 ```
 
-# NMDS and permanova
+
+## create a site x species matrix. species = CAZy 
 ```{r}
-keep_genes = colSums (sitexsp!=0) > 3
+sitexsp_wmeta_cazy <- counts_cazy %>% dplyr::select(c(SampleID,RainTrt,logWP,WP_categorical,CO2_eq,qCO2,plot,cazy,deseq_counts)) %>% 
+  pivot_wider(names_from=cazy, values_from = deseq_counts, values_fill = 0)
+
+cazy_list = unique(counts_cazy$cazy)
+
+sitexsp_cazy <- sitexsp_wmeta_cazy %>% select(all_of(cazy_list))
+
+keep_caz = colSums (sitexsp_cazy!=0) > 3
+table( keep_caz ) # this is correct. 
+
+
+########### combine KEGG and CAZy (we will remove rare spp later!)
+sitexsp_all <- bind_cols(sitexsp, sitexsp_cazy) # COMBINE !!!!!
+
+
+```
+
+# NMDS and permanova - KEGG AND CAZY togETEHR!
+```{r}
+keep_genes = colSums (sitexsp_all!=0) > 3
 table( keep_genes) # this is correct. 
 
 length(names(keep_genes[keep_genes==TRUE]))
 keep_genes_true = names(keep_genes[keep_genes==TRUE])
-sitexsp_abun <- sitexsp %>% dplyr::select(all_of(keep_genes_true))
+sort(keep_genes_true )  
+sitexsp_abun <- sitexsp_all %>% dplyr::select(all_of(keep_genes_true))
 
-dim(sitexsp) # 12426, now 12295
-dim(sitexsp_abun) # 7593, 7469
+
 
 # here, toggle between using all genes and only sig genes from deseq
 sitexsp_hel <- decostand(sitexsp_abun, method = "hellinger")
 sitexsp_bray <- vegdist(sitexsp_hel, method = "bray")
 
-# actual test
-ko_perm <- adonis2(sitexsp_bray~sitexsp_metadata$logWP*sitexsp_metadata$RainTrt, permutations = 19999)
+# actual test - MOVE predictor order to check!!!!
+ko_perm <- adonis2(sitexsp_bray~sitexsp_metadata$RainTrt*sitexsp_metadata$logWP, permutations = 19999, by = "terms")
 ko_perm # logwp matter a lot
 cbind (ko_perm[1], ko_perm$R2)
 ko_perm$R2
 
-ko_perm_WP_categorical <- adonis2(sitexsp_bray~sitexsp_metadata$WP_categorical*sitexsp_metadata$RainTrt, permutations = 19999)
-ko_perm_WP_categorical # also sig as category
+ko_perm_wplot <- adonis2(sitexsp_bray~sitexsp_metadata$plot* sitexsp_metadata$RainTrt*sitexsp_metadata$logWP, permutations = 19999, by = "terms")
+ko_perm_wplot
+ko_perm_wplot$R2
 
+ko_perm_wplot2 <- adonis2(sitexsp_bray~sitexsp_metadata$plot+ sitexsp_metadata$RainTrt*sitexsp_metadata$logWP, permutations = 19999, by = "terms")
+ko_perm_wplot2
+ko_perm_wplot2$R2
 # pairwise 
 ko_perm_WP_categorical_pairwise  = pairwiseAdonis::pairwise.adonis(sitexsp_bray, factors=paste(sitexsp_metadata$WP_categorical,sitexsp_metadata$RainTrt))
 
+
+1
 # beta dispersion
 betadisper_WP_categorical = betadisper(sitexsp_bray, group=paste(sitexsp_metadata$WP_categorical,sitexsp_metadata$RainTrt) )
 anova(betadisper_WP_categorical) # N/S
@@ -484,614 +1138,521 @@ nmds_ggplot$NMDS2 <- scores(nmds)$sites[,2]
 
 ```{r, fig.height=5.25, fig.width=12.5}
 
-# big color palette 
-# get palette  for many different color s !!!
-# from https://stackoverflow.com/questions/9563711/r-color-palettes-for-many-data-classes 
-c23 <- c(
-  "dodgerblue2", "#E31A1C", # red
-  "green4",
-  "#6A3D9A", # purple
-  "#FF7F00", # orange
-  "black", 
-  "skyblue2", "#FB9A99", # lt pink
-  "palegreen2",
-  "#CAB2D6", # lt purple
-  "#FDBF6F", # lt orange
-  "gray70", 
-  "maroon", "orchid1", "deeppink1", "blue1", "steelblue4",
-  "darkturquoise", "green1", "yellow4", "yellow3",
-  "darkorange4", "brown"
-)
 
 # this is ordihull. 
 ggordiplot_nmds = gg_ordiplot(nmds, groups = paste (nmds_ggplot$RainTrt, nmds_ggplot$WP_categorical) ,
                          hull = TRUE, ellipse=FALSE, plot=F) 
 
-
+ggordiplot_nmds = gg_ordisurf(nmds, env.var = nmds_ggplot$logWP
+                          , plot=F) 
 
 # select species scores using ordiselect
-limited <- goeveg::ordiselect( goeveg::clean_matrix (sitexsp_hel ), 
-                               nmds, method = "axes", ablim = 0.2, fitlim = 0.25)
+limited <- goeveg::ordiselect( goeveg::clean_matrix (sitexsp_hel ),
+                               nmds, method = "axes", ablim = 0.25, fitlim = 0.25) 
 
+
+
+
+# OR I can just show the significant genes !
+#limited <- deseq_all_BOTH_siginanyway_nodupe %>% distinct (gene) %>% as.vector() %>% unlist()
+sort(limited)
 nmdss.sp.scores = as.data.frame (nmds$species  )
-nmdss.sp.scores = rownames_to_column(nmdss.sp.scores, var = "KO")
-nmdss.sp.scores_wdesc = merge(nmdss.sp.scores, ko_desc, by = "KO")
-nmdss.sp.scores_wdesc$short = gsub("\\;.*", "", nmdss.sp.scores_wdesc$ko_description)
+nmdss.sp.scores = rownames_to_column(nmdss.sp.scores, var = "gene")
+nmdss.sp.scores_wdesc = merge(nmdss.sp.scores, both_desc, by = "gene")
+nmdss.sp.scores_wdesc = nmdss.sp.scores_wdesc  %>%  # $short = gsub("\\;.*", "", nmdss.sp.scores_wdesc$desc)
+  mutate (short1 = gsub("\\;.*", "", desc) ) %>% 
+  mutate (short2 = str_remove(short1, "^E\\d+(\\.\\d+)*,\\s*")) %>% 
+  mutate (short = gsub(",.*", "", short2) ) %>% 
+  select (-c(short1,short2))
+nmdss.sp.scores_wdesc$short
+nmdss.sp.scores2_lev2 = merge(nmdss.sp.scores_wdesc,both_Class, by = "gene", all.x = T)
 
-nmdss.sp.scores2_lev2 = merge(nmdss.sp.scores_wdesc, ko_level2, by = "KO", all.x = T)
+
+ nmdss.sp.scores2_lev2_top <-  nmdss.sp.scores2_lev2 %>% filter (gene %in% limited)
 
 # this is top 26 genes based on ordiselect! colored by level 2. 
-nmdss.sp.scores2_lev2_norepeats  = nmdss.sp.scores2_lev2 %>% group_by(KO) %>% top_n(n=1)
+nmdss.sp.scores2_lev2_norepeats  = nmdss.sp.scores2_lev2 %>% group_by(gene) %>% top_n(n=1)
 dim(nmdss.sp.scores2_lev2)
 dim(nmdss.sp.scores2_lev2_norepeats )
-count_of_NMDS_Genes_highlight =nmdss.sp.scores2_lev2_norepeats %>% filter (KO %in% limited ) %>% group_by(Level.2) %>% count()
+count_of_NMDS_Genes_highlight = nmdss.sp.scores2_lev2_norepeats %>% 
+  filter (gene %in% limited) %>% 
+  group_by(Category) %>% 
+  dplyr::count()
+
+hist(nmds_ggplot$logWP)
+# ordisurf
+surf <- ordisurf(nmds, nmds_ggplot$logWP, plot = TRUE, levels = c (-2.5,-2,-1.5,-1,-0.5), 
+                 select = F)
+
+# 4. Extract surface grid values for ggplot
+grid_data <- expand.grid(x = surf$grid$x, y = surf$grid$y)
+grid_data$z <- as.vector(surf$grid$z)
+grid_data$zz <- as.vector(-round(10^-grid_data$z, 1))
+grid_data <- na.omit(grid_data)
+hist(grid_data$zz )
+hist(-meta$ActualWP)
 
 
-ggordiplot_nmds_full = ggplot() + geom_point (data = ggordiplot_nmds$df_ord, aes(x=x,y=y,color =Group,shape=Group) ,size = 2.5,stroke=1.25)+ 
-  scale_color_manual( values= c ("#ce5b46", "#1f66e5","#752c1f","#93CCEA"))+
-  scale_shape_manual(values = c (19,19,24,24)) +
-  geom_polygon(data = ggordiplot_nmds$df_hull, aes (x= x, y = y, fill = Group), alpha = 0.3) +
-  scale_fill_manual( values= c ("#ce5b46", "#1f66e5","#752c1f","#93CCEA"))+
-  theme_clean_mod() + 
-  xlab("NMDS1") + ylab("NMDS2") +
-  ylim(-0.45 ,0.55) +
-  annotate("text", x = -0.05, y=-0.3, label = bquote ("WP:"~R^2~" = 0.09," ~italic(P) ~"< 0.001")  , color = "black",hjust=0, size = 4)  +
-  annotate("text", x = -0.05, y=-0.37, label = bquote ("Trt:"~R^2~" = 0.03," ~italic(P) ~"= 0.399")  , color = "black", hjust=0, size = 4)  +
-  annotate("text", x = -0.05, y=-0.44, label = bquote ("Int:"~R^2~" = 0.03," ~italic(P) ~"= 0.516")  , color = "black",hjust = 0, size = 4)  +
-  theme(legend.position = "inside", legend.position.inside = c(0.4,0.85), 
-        legend.background = element_rect(fill = NA))
+# original - has ordihull. 
+# ggordiplot_nmds_full = ggplot() + geom_point (data = ggordiplot_nmds$df_ord, 
+#                                 aes(x=x,y=y,color =Group,shape=Group) ,size = 2.5,stroke=1.25)+ 
+#   scale_color_manual( values= c ("#ce5b46", "#1f66e5","#752c1f","#93CCEA"))+
+#   scale_shape_manual(values = c (19,19,24,24)) +
+#   geom_polygon(data = ggordiplot_nmds$df_hull, aes (x= x, y = y, fill = Group), alpha = 0.3) +
+#   scale_fill_manual( values= c ("#ce5b46", "#1f66e5","#752c1f","#93CCEA"))+
+#   theme_clean_mod() + 
+#   xlab("NMDS1") + ylab("NMDS2") +
+#   ylim(-0.45 ,0.55) +
+#   annotate("text", x = -0.05, y=-0.3, 
+#          label = expression("WP: " ~ R^2 ~ " = 0.09," ~ italic(P) ~ "< 0.001"))  +
+#   annotate("text", x = -0.05, y=-0.37, 
+#          label = expression("WP: " ~ R^2 ~ " = 0.03," ~ italic(P) ~ "= 0.399"))  +
+#   annotate("text", x = -0.05, y=-0.44, 
+#          label = expression("WP: " ~ R^2 ~ " = 0.03," ~ italic(P) ~ "= 0.516"))  +
+#   theme(legend.position = "inside", legend.position.inside = c(0.4,0.85), 
+#         legend.background = element_rect(fill = NA))
 
-ggordiplot_nmds_wpoints = ggplot() + geom_point (data = ggordiplot_nmds$df_ord, aes(x=x,y=y,color =Group,shape=Group) ,
-                                                 size = 2.5,stroke=1.25, alpha = 0.15, show.legend=c(color = FALSE, shape =FALSE) )+ 
-  scale_color_manual( values= c ("#ce5b46", "#1f66e5","#752c1f","#93CCEA"),  guide = "none")+
-  scale_shape_manual(values = c (19,19,24,24)) +
-  geom_polygon(data = ggordiplot_nmds$df_hull, aes (x= x, y = y, fill = Group), alpha = 0.15 , show.legend=c(fill = FALSE)) +
-  scale_fill_manual( values= c ("#ce5b46", "#1f66e5","#752c1f","#93CCEA"), guide = "none")+
-  theme_clean_mod() + 
-  xlab("NMDS1") + ylab("NMDS2") +
-  ylim(-0.45 ,0.55) +
+
+nmds_1 <- ggplot() +
+  # WP contours 
+  geom_textcontour(data = grid_data, 
+                   aes(x = x, y = y, z = z , 
+                       color = after_stat(level) , 
+                       label = after_stat(sprintf("%.0f", -10^-level) )   ), size = 4, fontface = "bold") +
+ scale_color_gradientn(   colors = c("#D55E00", "#E69F00", "#56B4E9", "#0072B2"), 
+    name = "Water Potential \n(MPa)" , 
+     label = function(x) sprintf("%.0f", -10^-x)        )  +
+  ggnewscale::new_scale_color() + 
+  geom_point(data = nmds_ggplot,  size = 2 , fill = "white",
+             aes (x = NMDS1, y = NMDS2, color = RainTrt, shape = RainTrt)) +
+ scale_color_manual(values = c( "#3281fb",  "#fb9900") , name = "Treatment") +
+   scale_shape_manual(values = c(16,24), name = "Treatment") +
+  xlab ("NMDS1") + ylab ("NMDS2") +
+  theme_clean_mod()  +
+  ylim(-0.4, .55) +
+  theme(
+    legend.position = "inside",
+    legend.position.inside = c(0, 0),
+    legend.justification = c(0, 0),
+    legend.background = element_blank(),
+    legend.key = element_blank() ,
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 10),
+    legend.key.size = unit(0.6, "cm"),       # Shrinks the key boxes
+    legend.spacing.y = unit(0.05, "cm")   )     # Tightens vertical space between keys)
+
+nmds_2 <- ggplot() +
+  # contours 
+  geom_textcontour(data = grid_data,  alpha = 0.5 , show.legend = FALSE,
+                   size = 4, fontface = "bold",
+                   aes(x = x, y = y, z = z , 
+                       color = after_stat(level) , 
+                       label = after_stat(sprintf("%.0f", -10^-level) )  )) +
+ scale_color_gradientn(
+    colors = c("#D55E00", "#E69F00", "#56B4E9", "#0072B2"), 
+    name = "Moisture\n(Un-logged)" , 
+     label = function(x) sprintf("%.0f", -10^-x)   )  +
+  ggnewscale::new_scale_color() + 
+  # site point 
+  geom_point(data = nmds_ggplot,  size = 1 , alpha = 0.5 , show.legend = FALSE, fill = "white",
+             aes (x = NMDS1, y = NMDS2, color = RainTrt, shape = RainTrt)) +
+ scale_color_manual(values = c( "#3281fb",  "#fb9900") ) +
+   scale_shape_manual(values = c(16,24)) +
   ggnewscale::new_scale_color() +
-  geom_point(data = nmdss.sp.scores2_lev2_norepeats %>% filter (KO %in% limited), 
-             aes (x=MDS1, y = MDS2,  color = Level.2) ,size = 1.5, shape = 15, inherit.aes = F) +
-  geom_text_repel(data = nmdss.sp.scores2_lev2_norepeats %>% filter (KO %in% limited), 
-                  aes (x=MDS1, y = MDS2, label = short, color = Level.2) ,size = 4, max.overlaps = 15, inherit.aes = F) +
-  scale_color_manual(values =c23, name = "KEGG Level 2") 
-  
-bothnmds2 = ggarrange(egg::tag_facet (ggordiplot_nmds_full, tag_pool = "a" ), 
-                     egg::tag_facet (ggordiplot_nmds_wpoints , tag_pool = "b" ) ,widths = c(1.1,2))
+  # "species" points - genes 
+  geom_point(data = nmdss.sp.scores2_lev2_norepeats %>% filter (gene %in% limited), 
+             aes (x=MDS1, y = MDS2,  color = Category) ,size = 2, shape = 15, inherit.aes = F) +
+  geom_text_repel(data = nmdss.sp.scores2_lev2_norepeats %>% filter (gene %in% limited), 
+                  aes (x=MDS1, y = MDS2, label = short, color = Category) ,size = 3.5, , 
+            inherit.aes = F, show.legend = FALSE, max.overlaps = 30) + 
+  scale_color_manual(values  = assigned_colors, 
+                     name = "KEGG Level 2" )  +
+  guides(color = guide_legend(ncol = 1)) + 
+  theme_clean_mod()  +
+  ylim(-0.4, .55) +
+  xlab ("NMDS1") + ylab (NULL) +
+  theme(   legend.key.height = unit(1, "null"),   legend.position = "right" )
+
+
+meta %>% filter (round (ActualWP ) == 2 )
+-10^(0.309)
+
+# ggordiplot_nmds_wpoints = ggplot() + 
+#   geom_point (data = ggordiplot_nmds$df_ord, aes(x=x,y=y,
+#                              color =Group,shape=Group) ,
+#                              size = 2.5,stroke=1.25, alpha = 0.15,
+#                                     show.legend = FALSE )+ 
+#   scale_color_manual( values= c ("#ce5b46", "#1f66e5","#752c1f","#93CCEA"),  guide = "none")+
+#   scale_shape_manual(values = c (19,19,24,24)) +
+#   geom_polygon(data = ggordiplot_nmds$df_hull, aes (x= x, y = y, fill = Group), alpha = 0.15 , show.legend=c(fill = FALSE)) +
+#   scale_fill_manual( values= c ("#ce5b46", "#1f66e5","#752c1f","#93CCEA"), guide = "none")+
+#   theme_clean_mod() + 
+#   xlab("NMDS1") + ylab("NMDS2") +
+#   ylim(-0.45 ,0.55) +
+#   ggnewscale::new_scale_color() +
+#   geom_point(data = nmdss.sp.scores2_lev2_norepeats %>% filter (gene %in% limited), 
+#              aes (x=MDS1, y = MDS2,  color = Category) ,size = 1, shape = 15, inherit.aes = F) +
+#   geom_text_repel(data = nmdss.sp.scores2_lev2_norepeats %>% filter (gene %in% limited), 
+#                   aes (x=MDS1, y = MDS2, label = short, color = Category) ,size = 3, , 
+#             inherit.aes = F, show.legend = FALSE, max.overlaps = 30) + 
+#   scale_color_manual(values = 
+#                        c(c23, "orange","hotpink","cornflowerblue","#444224" ,"blue", "green"), 
+#                      name = "Category" )  +
+#    theme(legend.title = element_text(size = 8),
+#     legend.text = element_text(size = 7),  legend.key.size = unit(0.3, "cm"),  
+#     legend.spacing.y = unit(0.1, "cm"))
+#   
+# bothnmds2 = ggarrange(egg::tag_facet (ggordiplot_nmds_full, tag_pool = "a" ), 
+#                      egg::tag_facet (ggordiplot_nmds_wpoints , tag_pool = "b" ) ,widths = c(1.1,2))
+# bothnmds2
+# nmdss.sp.scores2_lev2_norepeats %>% filter (gene %in% limited) %>% distinct(short)
+
+
+
+bothnmds2 = ggarrange(egg::tag_facet (nmds_1, tag_pool = "A" ), 
+                     egg::tag_facet (nmds_2 , tag_pool = "B" ) ,widths = c(1.15,2))
 bothnmds2
 
-
 # Create the filename with the date
-fig2Name <- paste0("Figures/Figure_2_", current_date, ".png")
+fig2Name <- paste0(here ("Figures/Figure_2_" ), current_date, ".png")
 
 ggsave (fig2Name, bothnmds2 , width = 12.5, height = 5.25, units = "in", dpi = 300)
 
 
-# Save as SVG
-ggsave("Figures/Figure_2.svg", plot = bothnmds2, width = 12.5, height = 5.25, units = "in", dpi = 300)
- 
-```
-# DESEQ2 results 
-
-## gene-level results: bring in  DESEQ2 results 
-
-```{r}
-deseq_all_init = read.csv("L2/DESeq2_genes_ALL_00721.csv")
-deseq_all= merge(deseq_all_init, ko_desc, by = "KO", all.x =T)
-
-deseq_all$sig =  if_else (deseq_all$padj<0.05 & abs(deseq_all$log2FoldChange )>= 0.5  , "sig","ns")
-table (deseq_all$sig)
-deseq_all$posorneg <- case_when(deseq_all$log2FoldChange>0 ~ "pos",
-                                deseq_all$log2FoldChange<0 ~ "neg")
-
-deseq_all$short = gsub(",.*", "", gsub("\\;.*", "", deseq_all$ko_description))
-
-
-deseq_all_amb_lin =  deseq_all %>% filter(TrtSig=="Ambient" & Term == "Linear") 
-deseq_all_amb_quad =  deseq_all %>% filter(TrtSig=="Ambient" & Term == "Quadratic") 
-deseq_all_drt_lin =  deseq_all %>% filter(TrtSig=="Drought" & Term == "Linear") 
-deseq_all_drt_quad =  deseq_all %>% filter(TrtSig=="Drought" & Term == "Quadratic") 
-
-# subset for SIG based on cutoff! i did LFC 0.5 and alpha 0.5 in results function 
-deseq_sig_gwc =deseq_all %>% filter(padj<0.05 & abs(log2FoldChange )> 0.5 )
-
-write.csv (deseq_sig_gwc ,"List of DEGs Supplemental.csv",  row.names = F )
-
-deseq_sig_gwc %>% group_by(posorneg, TrtSig) %>% dplyr::count()  
-
-
-# link with level 2
-ko_level2_wspore_nocor =  ko_level2_wspore  %>% filter (Level.2 %in% lev2_sums_nocor$Level.2 )
-deseq_sig_gwc_wLev2 <- merge(deseq_sig_gwc , ko_level2_wspore_nocor , by = "KO", all.x=TRUE) # merge with KO
-
-write.csv (deseq_sig_gwc_wLev2 ,"List of DEGs Supplemental_lev2.csv",  row.names = F )
+# Save as PDF
+#ggsave(here ("Figures/Figure_2.pdf" ), plot = bothnmds2, width = 16.5, height = 5.25, units = "in", dpi = 300)
+ggsave(here ("Figures/Figure_2.pdf" ), plot = bothnmds2, width = 12.5, height = 5.25, units = "in", dpi = 300)
 
 
 ```
 
-## create deduped datasets - if sig in quad, not sig in lin
-
+######### 
+nmds with cazy
 ```{r}
-min( abs (deseq_sig_gwc$log2FoldChange) )
-max(deseq_sig_gwc$pvalue)
-
-deseq_sig_gwc_quad_amb = deseq_sig_gwc %>% filter(Term=="Quadratic" & TrtSig =='Ambient')
-deseq_sig_gwc_quad_drt = deseq_sig_gwc %>% filter(Term=="Quadratic" & TrtSig =='Drought')
-
-deseq_sig_gwc_lin_amb = deseq_sig_gwc %>% filter(Term=="Linear" & TrtSig =='Ambient' & ! KO %in% deseq_sig_gwc_quad_amb$KO)
-deseq_sig_gwc_lin_drt = deseq_sig_gwc %>% filter(Term=="Linear" & TrtSig =='Drought' & ! KO %in% deseq_sig_gwc_quad_drt$KO)
-
-
-deseq_sig_gwc_deduped = rbind (deseq_sig_gwc_lin_amb, deseq_sig_gwc_lin_drt,deseq_sig_gwc_quad_amb, deseq_sig_gwc_quad_drt )
-deseq_sig_gwc_dedupedc_wLev2 <- merge(deseq_sig_gwc_deduped , ko_level2_wspore_nocor , by = "KO", all.x=TRUE) # merge with KO
-
-# maake sure this is NOT with level 2
-deseq_sig_gwc_deduped %>% group_by (TrtSig, Term, posorneg) %>% dplyr::count()
-deseq_sig_gwc_deduped %>% group_by (TrtSig) %>% dplyr::count()
-
-max(deseq_sig_gwc_deduped$log2FoldChange)
-min(deseq_sig_gwc_deduped$log2FoldChange)
-
-
-# counts %>% filter (RainTrt =="Ambient" & KO %in% deseq_sig_gwc_lin_amb$KO) %>% group_by(KO) %>% mutate (percofmax = deseq_counts / max (deseq_counts)) %>% ggplot (aes (x = ActualWP, y = percofmax, color = KO)) + geom_smooth(alpha = 0.5, se = FALSE) + scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) + theme_classic() + theme (legend.position = "none")
+# keep_genes_cazy = colSums (sitexsp_cazy!=0) > 3
+# table( keep_genes_cazy) # this is correct. 
 # 
-# counts %>% filter (RainTrt =="Drought" & KO %in% deseq_sig_gwc_lin_drt$KO) %>% group_by(KO) %>% mutate (percofmax = deseq_counts / max (deseq_counts)) %>% ggplot (aes (x = logWP, y = percofmax, color = KO)) + geom_smooth(alpha = 0.5, se = FALSE) +  theme_classic() + theme (legend.position = "none")
-
-# counts %>% filter (KO == 'K03594') %>% 
-#   ggplot (aes (x = logWP, y = deseq_counts, color = RainTrt)) + geom_point() + geom_smooth() + theme_bw()
- 
+# keep_genes_cazy_true = names(keep_genes_cazy[keep_genes_cazy==TRUE])
+# sitexsp_cazy_abun <- sitexsp_cazy %>% dplyr::select(all_of(keep_genes_cazy_true ))
+# 
+# 
+# # here, toggle between using all genes and only sig genes from deseq
+# sitexsp_cazy_hel <- decostand( sitexsp_cazy_abun , method = "hellinger")
+# sitexsp_cazy_bray <- vegdist(sitexsp_cazy_hel, method = "bray")
+# 
+# # actual test
+# cazy_perm1 <- adonis2(sitexsp_cazy_bray ~ logWP*RainTrt,
+#                         data = sitexsp_metadata_cazy, permutations = 19999, by = "terms")
+# cazy_perm1 # logwp matter a lot
+# cazy_perm1$R2
+# 
+# # change the order 
+# cazy_perm2 <- adonis2(sitexsp_cazy_bray ~ RainTrt*logWP, # marginal...
+#                         data = sitexsp_metadata_cazy, permutations = 19999, by = "terms")
+# cazy_perm2 # logwp matter a lot
+# cazy_perm2$R2
+# 
+# 
+# 
+# #### as categorical
+# 
+# # actual test
+# cazy_catperm1 <- adonis2(sitexsp_cazy_bray ~ WP_categorical*RainTrt,
+#                         data = sitexsp_metadata_cazy, permutations = 19999, by = "terms")
+# cazy_catperm1 # logwp matter a lot
+# 
+# 
+# # change the order 
+# cazy_catperm2 <- adonis2(sitexsp_cazy_bray ~ RainTrt * WP_categorical ,
+#                         data = sitexsp_metadata_cazy, permutations = 19999, by = "terms")
+# cazy_catperm2 # logwp matter a lot
+# 
+# 
+# 
+# # NMDS!
+# nmds_caz= metaMDS(sitexsp_cazy_hel, distance = "bray", trymax = 100, wascores =TRUE)
+# 
+# nmds_caz$stress
+# goodness(nmds_caz)
+# 
+# nmds_caz_ggplot <- sitexsp_metadata_cazy
+# nmds_caz_ggplot $NMDS1 <- scores(nmds_caz)$sites[,1]
+# nmds_caz_ggplot $NMDS2 <- scores(nmds_caz)$sites[,2]
 ```
 
 
-
-# MA plots - separate for ambient and drought, linear and quadratic.
-```{r, fig.width = 10, fig.height = 9 }
-colorscheme = as.character(paletteer::paletteer_d("ggthemes::Summer") )
-
-deseq_all_drt_lin$sig
-#############
-### DROUGHT LINEAR FIRST
-#############
-deseq_all_drt_lin$sig_cat <- case_when(  deseq_all_drt_lin$sig == "ns" ~"ns",
-                                   deseq_all_drt_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Sporulation"] ~ "Sporulation",
-                                   deseq_all_drt_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Cell motility"] ~ "Cell motility",
-                                   deseq_all_drt_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Membrane transport"] ~ "Membrane transport",
-                                   deseq_all_drt_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Biosynthesis of other secondary metabolites"] ~ "Biosynthesis of other secondary metabolites",
-                                   deseq_all_drt_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Replication and repair"] ~ "Replication and repair",
-                                   deseq_all_drt_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Biofilm production"] ~ "Biofilm production",
-                                   
-                                   deseq_all_drt_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Carbohydrate metabolism"] ~ "Carbohydrate metabolism",
-                                   deseq_all_drt_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Transport and catabolism"] ~ "Transport and catabolism"
-                                   
-)
+#
 
 
-levels(as.factor (deseq_all_drt_lin$sig_cat) )
-ma_plot_colors <-
-  setNames( c(colorscheme[1],colorscheme[7], 
-              colorscheme[3],colorscheme[5],
-              colorscheme[6],"lightgrey",
-              colorscheme[8],colorscheme[4])
-            , levels(as.factor (deseq_all_drt_lin$sig_cat)  ) )
-
-deseq_all_drt_lin$posorneg_sig = case_when(  deseq_all_drt_lin$sig==  "ns" ~"ns"  ,   (deseq_all_drt_lin$KO  %in%  deseq_sig_gwc_lin_drt$KO ) ~ deseq_all_drt_lin$posorneg)
-
-MA_plot_drt_lin = ggplot (deseq_all_drt_lin, aes (color =  sig_cat, 
-                                          y = log2FoldChange , x = log2 (baseMean )) , size = posorneg_sig ) +
-  geom_hline (yintercept = 0) + geom_hline (yintercept = 0.5, linetype = "dashed", color = "grey") +
-  geom_hline (yintercept = -0.5, linetype = "dashed", color = "grey") + 
-  geom_point( aes (alpha = posorneg_sig)) + 
-  scale_alpha_manual(values = c (.9,.4,.9), guide = 'none')  +
-  # geom_text_repel ( data = deseq_all_drt_lin %>% filter (sig == "sig" ),
-  #                                             aes (x =  log2 (baseMean ) , label = short), size = 2.8, max.overlaps = 50)  +
-  geom_text ( data = deseq_all_drt_lin %>% filter (sig == "sig" ),
-                                              aes (x =  log2 (baseMean ) + 0.6, label = short), size = 2.8)  +
- # scale_color_manual(values = c ("#E02331FF","#ED852FFF", "#DEAA7CFF" , "#15BBF3FF",
-     #                            "#75E1F6FF", "grey", "#8D2063FF", "#350275FF", "#107D6EFF", "grey30")) +
-  scale_color_manual(values = ma_plot_colors ) +
-  scale_size_manual(values = c (3,1,3), guide = 'none') + 
-  xlab (bquote(~log[2] ~ "(base mean)")) + 
-  ylab(bquote(~log[2] ~ "fold change")) + 
-  annotate (x = 1, y = 30, label = "(b) Drought linear" , geom = "text", hjust = 0, size = 5) + 
-  annotate (x = 1, y = 27, label = "n = 72" , geom = "text", hjust = 0) + 
-  annotate (x = 1, y = -18, label = "n = 45" , geom = "text", hjust = 0) + 
- # scale_x_continuous(expand = c(0, 0))  +
-  coord_cartesian(ylim = c(-20, 35)) + 
-  scale_x_continuous(expand = c(0, 0), limits = c(0, NA)) +
-  scale_y_continuous( limits = c(NA, NA)) +
-  theme_clean_mod_nodotlines()
+#
 
 
-#############
-### AMBIENT LINEAR 
-#############
-deseq_all_amb_lin$sig_cat <- case_when(   deseq_all_amb_lin$sig == "ns" ~"ns",
-                                   deseq_all_amb_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Sporulation"] ~ "Sporulation",
-                                   deseq_all_amb_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Cell motility"] ~ "Cell motility",
-                                   deseq_all_amb_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Membrane transport"] ~ "Membrane transport",
-                                   deseq_all_amb_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Biosynthesis of other secondary metabolites"] ~ "Biosynthesis of other secondary metabolites",
-                                   deseq_all_amb_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Replication and repair"] ~ "Replication and repair",
-                                   deseq_all_amb_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Biofilm production"] ~ "Biofilm production",
-                                   
-                                   deseq_all_amb_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Carbohydrate metabolism"] ~ "Carbohydrate metabolism",
-                                   deseq_all_amb_lin$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Transport and catabolism"] ~ "Transport and catabolism"
-                                   
-)
-
-deseq_all_amb_lin$posorneg_sig = case_when(   deseq_all_amb_lin$sig == "ns" ~"ns"  ,   
-                                              (deseq_all_amb_lin$KO  %in%  deseq_sig_gwc_lin_amb$KO ) ~ deseq_all_amb_lin$posorneg)
-
-MA_plot_amb_lin = ggplot (deseq_all_amb_lin, aes (color =  sig_cat, 
-                                          y = log2FoldChange , x = log2 (baseMean )) , size = posorneg_sig ) +
-  geom_hline (yintercept = 0) + geom_hline (yintercept = 0.5, linetype = "dashed", color = "grey") +
-  geom_hline (yintercept = -0.5, linetype = "dashed", color = "grey") + 
-  geom_point( aes (alpha = posorneg_sig)) + 
-  scale_alpha_manual(values = c (.9,.4,.9), guide = 'none')  +
-  # geom_text_repel ( data = deseq_all_amb_lin %>% filter (sig == "sig" ),
-  #                                             aes (x =  log2 (baseMean ), label = short), size = 2.8, max.overlaps = 50)  +
-  geom_text ( data = deseq_all_amb_lin %>% filter (sig == "sig" ),
-                                              aes (x =  log2 (baseMean ) + 0.6, label = short), size = 2.8)  +
- # scale_color_manual(values = c ("#E02331FF","#ED852FFF", "#DEAA7CFF" , "#15BBF3FF",
-     #                            "#75E1F6FF", "grey", "#8D2063FF", "#350275FF", "#107D6EFF", "grey30")) +
-  scale_color_manual(values = ma_plot_colors ) +
-  scale_size_manual(values = c (3,1,3), guide = 'none') + 
-  xlab (bquote(~log[2] ~ "(base mean)")) + 
-  ylab(bquote(~log[2] ~ "fold change")) + 
-  annotate (x = 1, y = 30, label = "(a) Ambient linear" , geom = "text", hjust = 0, size = 5) + 
-  annotate (x = 1, y = 27, label = "n = 45" , geom = "text", hjust = 0) + 
-  annotate (x = 1, y = -18, label = "n = 13" , geom = "text", hjust = 0) + 
- # scale_x_continuous(expand = c(0, 0))  +
-  coord_cartesian(ylim = c(-20, 35)) + 
-  scale_x_continuous(expand = c(0, 0), limits = c(0, NA)) +
-  scale_y_continuous( limits = c(NA, NA)) +
-  theme_clean_mod_nodotlines()
+#
 
 
-#############
-### DROUGHT QUADRATIC
-#############
-deseq_all_drt_quad$sig_cat <- case_when(  deseq_all_drt_quad$sig == "ns" ~"ns",
-                                   deseq_all_drt_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Sporulation"] ~ "Sporulation",
-                                   deseq_all_drt_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Cell motility"] ~ "Cell motility",
-                                   deseq_all_drt_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Membrane transport"] ~ "Membrane transport",
-                                   deseq_all_drt_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Biosynthesis of other secondary metabolites"] ~ "Biosynthesis of other secondary metabolites",
-                                   deseq_all_drt_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Replication and repair"] ~ "Replication and repair",
-                                   deseq_all_drt_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Biofilm production"] ~ "Biofilm production",
-                                   
-                                   deseq_all_drt_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Carbohydrate metabolism"] ~ "Carbohydrate metabolism",
-                                   deseq_all_drt_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Transport and catabolism"] ~ "Transport and catabolism"
-                                   
-)
-
-table (deseq_all_drt_quad$sig_cat)
-
-deseq_all_drt_quad$posorneg_sig = case_when(  deseq_all_drt_quad$sig == "ns" ~"ns",  
-                                      (deseq_all_drt_quad$KO  %in%  deseq_sig_gwc_quad_drt$KO ) ~ deseq_all_drt_quad$posorneg)
-
-MA_plot_drt_quad = ggplot (deseq_all_drt_quad, aes (color =  sig_cat, 
-                                          y = log2FoldChange , x = log2 (baseMean )) , size = posorneg_sig ) +
-  geom_hline (yintercept = 0) + geom_hline (yintercept = 0.5, lineype = "dashed", color = "grey") +
-  geom_hline (yintercept = -0.5, linetype = "dashed", color = "grey") + 
-  geom_point( aes (alpha = posorneg_sig)) + 
-  scale_alpha_manual(values = c (.9,.4,.9), guide = 'none')  +
-  # geom_text_repel ( data = deseq_all_drt_quad %>% filter (sig == "sig" ),
-  #                                             aes (x =  log2 (baseMean ) , label = short), size = 2.8, max.overlaps = 50)  +
-  geom_text ( data = deseq_all_drt_quad %>% filter (sig == "sig" ),
-                                              aes (x =  log2 (baseMean ) + 0.6, label = short), size = 2.8)  +
- # scale_color_manual(values = c ("#E02331FF","#ED852FFF", "#DEAA7CFF" , "#15BBF3FF",
-     #                            "#75E1F6FF", "grey", "#8D2063FF", "#350275FF", "#107D6EFF", "grey30")) +
-  scale_color_manual(values = ma_plot_colors ) +
-  scale_size_manual(values = c (3,1,3), guide = 'none') + 
-  xlab (bquote(~log[2] ~ "(base mean)")) + 
-  ylab(bquote(~log[2] ~ "fold change")) + 
-  annotate (x = 1, y = 30, label = "(d) Drought quadratic" , geom = "text", hjust = 0, size = 5) + 
-  annotate (x = 1, y = 27, label = "n = 1" , geom = "text", hjust = 0) + 
-  annotate (x = 1, y = -18, label = "n = 42" , geom = "text", hjust = 0) + 
- # scale_x_continuous(expand = c(0, 0))  +
-  coord_cartesian(ylim = c(-20, 35)) + 
-  scale_x_continuous(expand = c(0, 0), limits = c(0, NA)) +
-  scale_y_continuous( limits = c(NA, NA)) +
-  theme_clean_mod_nodotlines()
-
-#############
-### AMBIENT QUADRATIC
-#############
-deseq_all_amb_quad$sig_cat <- case_when(deseq_all_amb_quad$sig == "ns" ~"ns",
-                                   deseq_all_amb_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Sporulation"] ~ "Sporulation",
-                                   deseq_all_amb_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Cell motility"] ~ "Cell motility",
-                                   deseq_all_amb_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Membrane transport"] ~ "Membrane transport",
-                                   deseq_all_amb_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Biosynthesis of other secondary metabolites"] ~ "Biosynthesis of other secondary metabolites",
-                                   deseq_all_amb_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Replication and repair"] ~ "Replication and repair",
-                                   deseq_all_amb_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Biofilm production"] ~ "Biofilm production",
-                                   
-                                   deseq_all_amb_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Carbohydrate metabolism"] ~ "Carbohydrate metabolism",
-                                   deseq_all_amb_quad$KO %in% ko_level2_wspore$KO[ko_level2_wspore$Level.2=="Transport and catabolism"] ~ "Transport and catabolism"
-                                   
-)
-
-deseq_all_amb_quad$posorneg_sig = case_when( deseq_all_amb_quad$sig == "ns" ~"ns",  
-                                             (deseq_all_amb_quad$KO  %in%  deseq_sig_gwc_quad_amb$KO ) ~ deseq_all_amb_quad$posorneg)
-
-MA_plot_amb_quad = ggplot (deseq_all_amb_quad, aes (color =  sig_cat, 
-                                          y = log2FoldChange , x = log2 (baseMean )) , size = posorneg_sig ) +
-  geom_hline (yintercept = 0) + geom_hline (yintercept = 0.5, linetype = "dashed", color = "grey") +
-  geom_hline (yintercept = -0.5, linetype = "dashed", color = "grey") + 
-  geom_point( aes (alpha = posorneg_sig)) + 
-  scale_alpha_manual(values = c (.9,.4,.9), guide = 'none')  +
-  # geom_text_repel ( data = deseq_all_amb_quad %>% filter (sig == "sig" ),
-  #                                             aes (x =  log2 (baseMean ) , label = short), size = 2.8, max.overlaps = 50)  +
-  geom_text( data = deseq_all_amb_quad %>% filter (sig == "sig" ),
-                                              aes (x =  log2 (baseMean ) + 0.6, label = short), size = 2.8)  +
- # scale_color_manual(values = c ("#E02331FF","#ED852FFF", "#DEAA7CFF" , "#15BBF3FF",
-     #                            "#75E1F6FF", "grey", "#8D2063FF", "#350275FF", "#107D6EFF", "grey30")) +
-  scale_color_manual(values = ma_plot_colors ) +
-  scale_size_manual(values = c (3,1,3), guide = 'none') + 
-  xlab (bquote(~log[2] ~ "(base mean)")) + 
-  ylab(bquote(~log[2] ~ "fold change")) + 
-  annotate (x = 1, y = 30, label = "(c) Ambient quadratic" , geom = "text", hjust = 0, size = 5) + 
- annotate (x = 1, y = 27, label = "n = 0" , geom = "text", hjust = 0) + 
-  annotate (x = 1, y = -18, label = "n = 24" , geom = "text", hjust = 0) + 
- # scale_x_continuous(expand = c(0, 0))  +
-  coord_cartesian(ylim = c(-20, 35)) + 
-  scale_x_continuous(expand = c(0, 0), limits = c(0, NA)) +
-  scale_y_continuous( limits = c(NA, NA)) +
-  theme_clean_mod_nodotlines()
-
-
-
-maplots_all_linear_quad = ggarrange(MA_plot_amb_lin, MA_plot_amb_quad,
-                                    MA_plot_drt_lin,  MA_plot_drt_quad,
-                                    nrow=2, ncol=2 , common.legend = T)
-
-
-
-fig3Name <- paste0("Figures/Figure_3_", current_date, ".png")
-
-maplots_all_linear_quad
-
-ggsave (fig3Name, plot = maplots_all_linear_quad , width =10, height=9, units = "in" )
-# png(filename=fig3Name, width =12, height=11, units = "in", res = 300)
-# maplots_all_linear_quad
-# dev.off()
-
-# svg
-ggsave ("Figures/Figure_3.svg", plot = maplots_all_linear_quad , width =10, height=9, dpi = 300 )
-
-
-counts %>% filter (	KO == "K05343") %>% ggplot (aes ( x = logWP,  y = deseq_counts)) + geom_point() + theme_bw()
-counts %>% filter (	KO == "K01194") %>% ggplot (aes ( x = logWP,  y = deseq_counts)) + geom_point() + theme_bw()
-
-
-```
-
-## the grid counts figure for number of significant genes
-
+  
+# sankey diagram.
 ```{r}
+table (deseq_BOTH_siginanyway$Dif_Amb_Drt_Lin) # twelve have diff linear slopes.
+table (deseq_BOTH_siginanyway$Dif_Amb_Drt_quad) # ten have diff linear slopes.
+
+length(unique(deseq_BOTH_siginanyway$gene))
 
 
 
-# how many KO genes are observed total in A and D treatments, in each level 2??x
-kos_present_perlev2 = ko_counts_lev2 %>% 
-  filter (Level.2 %in% lev2_sums_nocor$Level.2)  %>% # remove highly highly correlated ...
-  filter(deseq_counts !=0) %>%  # no zeroes so the rows arenot coutned 
-  select(Level.2, RainTrt,KO) %>%  
-  group_by(Level.2, RainTrt) %>% 
-  summarize(KO_counts = n_distinct(KO))   # how many KOs present in A and D treatments?
-
-names(deseq_sig_gwc_deduped)
-# how many KO genes changed significantly with water potential ?????
-kos_sig_perlev2 = deseq_sig_gwc_dedupedc_wLev2 %>%  # of the sig genes with level 2 - DEDUPED OR NO???
-  filter(!is.na(Level.2)   ) %>% # remove highly highly correlated ...
-  #filter( Level.2 != "Aging",
-  #        Level.2 != "Chromosome",
-   #       Level.2 != "Cellular community - eukaryotes") %>% 
-  #droplevels(Level.2) %>% 
-  filter(abs(log2FoldChange) >= 0.5)  %>%  # CAN OPTIONALLY FILTER BY THIS!!!
-  group_by(Level.2, TrtSig, Term,posorneg) %>% 
-  summarize(KO_counts_sig = n_distinct(KO)) %>%  #how many of those genes inc or dec?  
-  ungroup() %>% # ungroup
-  complete(Level.2, TrtSig, Term,posorneg, fill = list(KO_counts_sig = 0)) # make sure all combos are there even if 0s across the board!!
+head( deseq_BOTH_siginanyway )
+table(deseq_BOTH_siginanyway$direction_drt)
+table(deseq_BOTH_siginanyway$quadratic_drt)
 
 
-kos_sig_perlev2_pos = kos_sig_perlev2 %>% filter(posorneg =="pos")
-kos_sig_perlev2_neg = kos_sig_perlev2 %>% filter(posorneg =="neg")
-
-# combine number of genes present with counts of genes that are sig
-kos_present_plus_sig_perlev2 = merge(kos_present_perlev2,kos_sig_perlev2 , 
-                                     by.x = c ("Level.2", "RainTrt" ), by.y = c ("Level.2", "TrtSig" ), all = TRUE)
-
-kos_present_plus_sig_perlev2$percsig = round ( (kos_present_plus_sig_perlev2$KO_counts_sig / kos_present_plus_sig_perlev2$KO_counts * 100 ), digits=1)
 
 
-SigDeseq_LFCLevel.2_0.5 <- deseq_sig_gwc_dedupedc_wLev2 %>%  # deduped or no?
-  filter(abs(log2FoldChange) >= 0.5) %>% 
-  group_by(Level.2,Term, TrtSig ) %>%  # here, raintrt is which the KO was sig for !!
-  summarise(avgLFC=mean(log2FoldChange)) %>% # mean LFC for sig genes for each lev 2
-  ungroup() %>%
-  complete(Level.2, TrtSig, Term, fill = list(avgLFC = 0))
+sankey_data <-deseq_BOTH_siginanyway %>%
+  mutate(
+      Shape_Amb = case_when( # OVERALL shape.
+      quadratic_amb != "not sig quad"  ~ quadratic_amb, # if there is sig quad term, keep quad shap
+      quadratic_amb == "not sig quad"  ~  direction_amb # if n/s quad keep linear shape
+    ),
+    Shape_Drt = case_when(
+      quadratic_drt != "not sig quad"  ~ quadratic_drt, # if there is sig quad term, keep quad shap
+      quadratic_drt == "not sig quad"  ~  direction_drt # if n/s quad keep linear shape
+    )
+  ) %>%
+  dplyr::count(Analysis,Shape_Amb, Shape_Drt, name = "Gene_Count") 
+
+
+
+
+shape_colors <- c(
+  "Hump shaped"  = "#E7298A",  # Magenta
+  "Hump shaped increasing with WP" =  "cornflowerblue" ,  # Purple
+   "Hump shaped increasing as it gets drier" = "firebrick2",  # Purple
+  "ncrease as it gets drier"         = "#D95F02" ,  # Green
+  "Increase as it gets wetter"  =  "navyblue"      ,  # Orange
+  "U shaped" =  "#7570B3" , # "
+  "n/s linear trend"    = "#999999"   # Gray
+)
+"#6495ED"
+
+names (sankey_data)
+head (sankey_data)
+
+
+p_sankey_together <- ggplot(data = sankey_data,
+       aes(axis1 = Shape_Amb, axis2 = Shape_Drt, y = Gene_Count)) +
+  geom_alluvium(aes(fill = Shape_Amb),  # ribbon
+                width = 1/9, alpha = 0.75, curve_type = "sigmoid") +
+  geom_stratum(width = 1/9, fill = "gray95",  # add gray boxes
+                color = "black", linewidth = 0.5) + 
+  geom_text_repel(  stat = "stratum",   size = 3,
+    aes(
+      label = ifelse(after_stat(x) == 1, paste0( # LEFT
+        str_wrap(after_stat(stratum), width = 17),  # add label with overall count.
+        "\n(n = ", after_stat(count), ")"    ) , "" )  ),
+    fontface = "bold",
+    lineheight = 0.95  ,   hjust = 0 ,
+    direction = "y", nudge_x = -.5) +
+  
+  geom_text_repel(  stat = "stratum",  size = 3,
+    aes(
+      label = ifelse(after_stat(x) == 2, paste0( # RIGHT
+        str_wrap(after_stat(stratum), width = 17),  # add label with overall count.
+        "\n(n = ", after_stat(count), ")"    ) , "" )  ),
+    fontface = "bold",
+    lineheight = 0.95  ,  hjust = 1,
+    direction = "y", nudge_x = .5) +
+  scale_x_discrete(limits = c("Ambient", "Drought"), 
+                   expand = c(0.1, 0.1)) +
+  ylab (NULL) +
+  scale_fill_manual(
+    values = shape_colors,
+    name = "Ambient Response Archetype",
+    labels = function(x) str_wrap(x, width = 17)  ) +
+  theme_minimal(base_size = 6) +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+     axis.text.y = element_blank(),   # Removes the count numbers
+    axis.ticks.y = element_blank(),  # Removes the little tick marks
+    axis.title.y = element_blank(),
+    axis.text.x      = element_text(size = 6, face = "bold", color = "black"),
+    legend.position  = "none" ) +
+   geom_text( stat = "flow",     nudge_x = 0.2 ,
+    stat_params = list(aes.flow = "forward"), # left hand side label
+    aes(label = ifelse(after_stat(x) == 1, after_stat(count), ""))  )  +
+     geom_text(   stat = "flow", nudge_x = -0.2 ,  # right hand side label
+    stat_params = list(aes.flow = "forward"), 
+    aes(label = ifelse(after_stat(x) == 2, after_stat(count), ""))  )  +
+  labs(x = "", y = "Number of Genes") 
+
+
+
+p_sankey_KEGG <- ggplot(data = sankey_data %>% filter (Analysis == "KEGG") ,
+       aes(axis1 = Shape_Amb, axis2 = Shape_Drt, y = Gene_Count)) +
+  geom_alluvium(aes(fill = Shape_Amb),  # ribbon
+                width = 1/9, alpha = 0.75, curve_type = "sigmoid") +
+  geom_stratum(width = 1/9, fill = "gray95",  # add gray boxes
+                color = "black", linewidth = 0.5) + 
+  geom_text_repel(  stat = "stratum",   size = 3,
+    aes(
+      label = ifelse(after_stat(x) == 1, paste0( # LEFT
+        str_wrap(after_stat(stratum), width = 17),  # add label with overall count.
+        "\n(n = ", after_stat(count), ")"    ) , "" )  ),
+    fontface = "bold",
+    lineheight = 0.95  ,   hjust = 0 ,
+    direction = "y", nudge_x = -.5) +
+  
+  geom_text_repel(  stat = "stratum",  size = 3,
+    aes(
+      label = ifelse(after_stat(x) == 2, paste0( # RIGHT
+        str_wrap(after_stat(stratum), width = 17),  # add label with overall count.
+        "\n(n = ", after_stat(count), ")"    ) , "" )  ),
+    fontface = "bold",
+    lineheight = 0.95  ,  hjust = 1,
+    direction = "y", nudge_x = .5) +
+  scale_x_discrete(limits = c("Ambient", "Drought"), 
+                   expand = c(0.1, 0.1)) +
+  ylab (NULL) +
+  scale_fill_manual(
+    values = shape_colors,
+    name = "Ambient Response Archetype",
+    labels = function(x) str_wrap(x, width = 17)  ) +
+  theme_minimal(base_size = 6) +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+     axis.text.y = element_blank(),   # Removes the count numbers
+    axis.ticks.y = element_blank(),  # Removes the little tick marks
+    axis.title.y = element_blank(),
+    axis.text.x      = element_text(size = 6, face = "bold", color = "black"),
+    legend.position  = "none" ) +
+  #labs(title = "KEGG" ) +
+   geom_text( stat = "flow",     nudge_x = 0.2 ,
+    stat_params = list(aes.flow = "forward"), # left hand side label
+    aes(label = ifelse(after_stat(x) == 1, after_stat(count), ""))  )  +
+     geom_text(   stat = "flow", nudge_x = -0.2 ,  # right hand side label
+    stat_params = list(aes.flow = "forward"), 
+    aes(label = ifelse(after_stat(x) == 2, after_stat(count), ""))  )  +
+  labs(x = "", y = "Number of Genes") 
+
+
+
+p_sankey_cazy <- ggplot(data = sankey_data %>% filter (Analysis == "CAZy") ,
+      aes(axis1 = Shape_Amb, axis2 = Shape_Drt, y = Gene_Count)) +
+  geom_alluvium(aes(fill = Shape_Amb),  # ribbon
+                width = 1/9, alpha = 0.75, curve_type = "sigmoid") +
+  geom_stratum(width = 1/9, fill = "gray95",  # add gray boxes
+                color = "black", linewidth = 0.5) + 
+  geom_text_repel(  stat = "stratum",   size = 3,
+    aes(
+      label = ifelse(after_stat(x) == 1, paste0( # LEFT
+        str_wrap(after_stat(stratum), width = 17),  # add label with overall count.
+        "\n(n = ", after_stat(count), ")"    ) , "" )  ),
+    fontface = "bold",
+    lineheight = 0.95  ,   hjust = 0 ,
+    direction = "y", nudge_x = -.5) +
+  
+  geom_text_repel(  stat = "stratum",  size = 3,
+    aes(
+      label = ifelse(after_stat(x) == 2, paste0( # RIGHT
+        str_wrap(after_stat(stratum), width = 17),  # add label with overall count.
+        "\n(n = ", after_stat(count), ")"    ) , "" )  ),
+    fontface = "bold",
+    lineheight = 0.95  ,  hjust = 1,
+    direction = "y", nudge_x = .5) +
+  scale_x_discrete(limits = c("Ambient", "Drought"), 
+                   expand = c(0.1, 0.1)) +
+  ylab (NULL) +
+  scale_fill_manual(
+    values = shape_colors,
+    name = "Ambient Response Archetype",
+    labels = function(x) str_wrap(x, width = 17)  ) +
+  theme_minimal(base_size = 6) +
+  theme(
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank(),
+     axis.text.y = element_blank(),   # Removes the count numbers
+    axis.ticks.y = element_blank(),  # Removes the little tick marks
+    axis.title.y = element_blank(),
+    axis.text.x      = element_text(size = 6, face = "bold", color = "black"),
+    legend.position  = "none" ) +
+  #labs(title = "CAZy" ) +
+   geom_text( stat = "flow",     nudge_x = 0.2 ,
+    stat_params = list(aes.flow = "forward"), # left hand side label
+    aes(label = ifelse(after_stat(x) == 1, after_stat(count), ""))  )  +
+     geom_text(   stat = "flow", nudge_x = -0.2 ,  # right hand side label
+    stat_params = list(aes.flow = "forward"), 
+    aes(label = ifelse(after_stat(x) == 2, after_stat(count), ""))  )  
+  
+
+aligned_grobs <-cowplot::align_plots(p_sankey_KEGG ,p_sankey_cazy, align = "h", axis = "tb")
+
+p_sankey <- cowplot::plot_grid( aligned_grobs[[1]], aligned_grobs[[2]], ncol = 2, labels = c("(A) KEGG", "(B) CAZy") )
+
+print(p_sankey)
+
+ggsave(here ("Figures/Figure_3.pdf"), p_sankey, width =12, height = 8, dpi = 300)
 
 
 ```
-### gene grid
-```{r, fig.width=12, 7.5}
-linevector  <- seq(from = 1.5, to = 35.5, by = 1)
-
-kos_present_plus_sig_perlev2$percsig_na <- na_if(kos_present_plus_sig_perlev2$percsig, 0)
-
-max (kos_present_plus_sig_perlev2$KO_counts_sig, na.rm = T)
-max (SigDeseq_LFCLevel.2_0.5$avgLFC)
-min (SigDeseq_LFCLevel.2_0.5$avgLFC)
 
 
-genegrids_lev2lost = kos_present_plus_sig_perlev2 %>% filter (posorneg =="pos"& !is.na(Level.2) & RainTrt== "Ambient") %>% distinct (Level.2) %>% as.vector() %>% unlist()
 
-# AMBIENT
-numpresent_plot_a =kos_present_plus_sig_perlev2  %>% filter(Level.2 %in%  genegrids_lev2lost) %>% 
-  ggplot(aes (x=RainTrt, y = Level.2, fill = KO_counts) ) +
-  geom_tile() + 
-  scale_fill_gradient2(low = "white", high =  'forestgreen') +
-  geom_text(aes(label = KO_counts)) +
-  xlab(NULL) +
-  scale_y_discrete(limits=rev, drop = FALSE) + 
-  theme_clean_mod3() +
-  geom_hline(yintercept=linevector , alpha = 0.4, linetype = "dotted") +
-  #theme(axis.title.x=element_blank(),
-  #      axis.text.x=element_blank(),
-  #      axis.ticks.x=element_blank())  +
-  theme(legend.position= "none") +
-  facet_wrap(~"# present") +
-  theme (plot.margin = margin(t = 18,  # Top margin
-                       r = 6,  # Right margin
-                       b = 6,  # Bottom margin
-                       l = 6) )
+Link up shape with deseq results, do a little investigating of some of the genes.
+```{r}
+# 
+# deseq_all
+deseq_BOTH_siginanyway_withshape <- deseq_BOTH_siginanyway %>%
+  mutate(
+      Shape_Amb = case_when( # OVERALL shape.
+      quadratic_amb != "not sig quad"  ~ quadratic_amb,
+      quadratic_amb == "not sig quad"  ~  direction_amb
+    ),
+    Shape_Drt = case_when(
+      quadratic_drt != "not sig quad"  ~ quadratic_drt,
+      quadratic_drt == "not sig quad"  ~  direction_drt
+    )
+  )
 
-numsig_plot_nolab_a =ggplot() +
-  geom_tile(data = (kos_present_plus_sig_perlev2 %>% filter (posorneg =="pos"& !is.na(Level.2) & RainTrt== "Ambient")),
-            aes (x=posorneg, y = Level.2, fill = KO_counts_sig) )+
-  scale_fill_gradientn(colors = c("white", 'cornflowerblue'), limits = c(0,18)) +
-  #scale_fill_gradientn(colors = c("white", 'cornflowerblue'), limits = c(0,4), na.value = "white") +
-  geom_text(data = (kos_present_plus_sig_perlev2 %>% filter( posorneg =="pos"& !is.na(Level.2) & RainTrt== "Ambient")),
-            aes(x=posorneg, y = Level.2, label = KO_counts_sig)) +
-  ggnewscale::new_scale_fill() +
-  geom_tile(data = (kos_present_plus_sig_perlev2 %>% filter( posorneg =="neg"& !is.na(Level.2) & RainTrt== "Ambient")),
-            aes (x=posorneg, y = Level.2, fill = KO_counts_sig)) +
-  scale_fill_gradientn(colors = c('white', 'firebrick3'), limits = c(0,18))  +
-  #scale_fill_gradientn(colors = c('white', 'firebrick3'), limits = c(0,4), na.value = 'white')  +
-  geom_text(data = (kos_present_plus_sig_perlev2 %>% filter( posorneg =="neg"& !is.na(Level.2) & RainTrt== "Ambient" )),
-            aes(x=posorneg, y = Level.2,label = KO_counts_sig)) +
-  scale_y_discrete(limits=rev, drop = FALSE) + 
-  theme_clean_mod3() +
-  geom_hline(yintercept=linevector , alpha = 0.4, linetype = "dotted") +
-  theme(legend.position = "none") + # the numbers are there, do not really need a theme!
-  xlab(NULL) +
-  theme(axis.title.y=element_blank(),
-        axis.text.y=element_blank(),
-       axis.ticks.y=element_blank())  +
-  #theme(
-  #  strip.background = element_blank(),
-  #  strip.text.x = element_blank()
-  #) +
-  facet_wrap(~Term, nrow=1) +
-  theme (plot.margin = margin(t = 18,  # Top margin
-                              r = 6,  # Right margin
-                              b = 6,  # Bottom margin
-                              l = 6) )
+table (deseq_BOTH_siginanyway_withshape$Shape_Amb)
+23+9+14+41+5
+table (deseq_BOTH_siginanyway_withshape$Shape_Drt)
+
+deseq_BOTH_siginanyway_withshape %>% 
+  filter (gene %in% c ("GH3","GH10","GH1","GH11",
+                       "GH13","GH5","GH44","GH20","GH29","GH95"))
 
 
-sig_deseq_LFC_0.5_nolab_a = ggplot(subset(SigDeseq_LFCLevel.2_0.5 , !is.na(Level.2) & TrtSig== "Ambient" ), aes (x=Level.2,y = TrtSig, fill =avgLFC)) +
-  geom_tile() +
-  geom_text(aes (label = round (avgLFC, 1))) +
-  scale_fill_gradient2(low = "red", high =  'blue', limits = c(-13,10), midpoint = 0) +
-  #scale_fill_manual(values = c( "#619EFF", "#ffc261"))  + theme_bw() +
-  #scale_fill_manual(values = c( "firebrick2", "cornflowerblue"))  + theme_bw() +
-  #scale_x_discrete(limits=rev, labels = c('Lin','Quad')) + 
-  theme_clean_mod3() +
-  facet_wrap(~Term) +
-  geom_vline(xintercept=linevector , alpha = 0.4, linetype = "dotted") +
-  scale_x_discrete(limits=rev, drop = FALSE) + 
-  ylab(NULL) +
-  coord_flip()   + theme(legend.position = "none") + 
-  theme(axis.title.y=element_blank(),
-        axis.text.y=element_blank(),
-        axis.ticks.y=element_blank(),
-        legend.position = "none")  +
-  theme (plot.margin = margin(t = 18,  # Top margin
-                              r = 6,  # Right margin
-                              b = 6,  # Bottom margin
-                              l = 6) )
+deseq_ALL_lev2_long %>% filter (Category == "Sporulation")
+deseq_ALL_lev2_long %>% filter (Category == "Sporulation" & sig_in_any_way!= "no")
+deseq_ALL_lev2_long %>% filter (Category == "Biofilm production" & sig_in_any_way!= "no") 
+
+deseq_ALL_lev2_long %>% filter (str_detect (Category , "metabolism") & sig_in_any_way!= "no") 
+
+deseq_ALL_lev2_long %>% filter (Category == "Folding, sorting and degradation" & sig_in_any_way!= "no") 
+deseq_ALL_lev2_long %>% filter (Category == "Folding, sorting and degradation" & sig_in_any_way!= "no") %>% select (gene) %>% as.vector()
+ko_level2 %>% filter (KO == 'K13993')
 
 
-# Drought
-numpresent_plot_d =kos_present_plus_sig_perlev2 %>%  filter(Level.2 %in%  genegrids_lev2lost) %>% 
-  ggplot(aes (x=RainTrt, y = Level.2, fill = KO_counts) ) +
-  geom_tile() + 
-  scale_fill_gradient2(low = "white", high =  'forestgreen') +
-  geom_text(aes(label = KO_counts)) +
-  xlab(NULL) +
-  scale_y_discrete(limits=rev, drop = FALSE) + 
-  theme_clean_mod3() +
-  geom_hline(yintercept=linevector , alpha = 0.4, linetype = "dotted") +
-  theme(axis.title.y=element_blank(),
-        axis.text.y=element_blank(),
-        axis.ticks.y=element_blank(),
-        legend.position = "none")  +
-  theme(legend.position = "none") +
-  facet_wrap(~"# present") +
-  theme (plot.margin = margin(t = 18,  # Top margin
-                              r = 6,  # Right margin
-                              b = 6,  # Bottom margin
-                              l = 6) )
-
-numsig_plot_nolab_d =ggplot() +
-  geom_tile(data = (kos_present_plus_sig_perlev2 %>% filter (posorneg =="pos"& !is.na(Level.2) & RainTrt== "Drought")),
-            aes (x=posorneg, y = Level.2, fill = KO_counts_sig) )+
-  scale_fill_gradientn(colors = c("white", 'cornflowerblue'), limits = c(0,18)) +
-  #scale_fill_gradientn(colors = c("white", 'cornflowerblue'), limits = c(0,4), na.value = "white") +
-  geom_text(data = (kos_present_plus_sig_perlev2 %>% filter( posorneg =="pos"& !is.na(Level.2) & RainTrt== "Drought")),
-            aes(x=posorneg, y = Level.2, label = KO_counts_sig)) +
-  ggnewscale::new_scale_fill() +
-  geom_tile(data = (kos_present_plus_sig_perlev2 %>% filter( posorneg =="neg"& !is.na(Level.2) & RainTrt== "Drought")),
-            aes (x=posorneg, y = Level.2, fill = KO_counts_sig)) +
-  scale_fill_gradientn(colors = c('white', 'firebrick3'), limits = c(0,18))  +
-  #scale_fill_gradientn(colors = c('white', 'firebrick3'), limits = c(0,4), na.value = "white")  +
-  geom_text(data = (kos_present_plus_sig_perlev2 %>% filter( posorneg =="neg"& !is.na(Level.2) & RainTrt== "Drought" )),
-            aes(x=posorneg, y = Level.2,label = KO_counts_sig)) +
-  scale_y_discrete(limits=rev, drop = FALSE) + 
-  theme_clean_mod3() +
-  geom_hline(yintercept=linevector , alpha = 0.4, linetype = "dotted") +
-  theme(legend.position = "none") + # the numbers are there, do not really need a theme!
-  xlab(NULL) +
-  theme(axis.title.y=element_blank(),
-        axis.text.y=element_blank(),
-        axis.ticks.y=element_blank())  +
-  #theme(
-  #  strip.background = element_blank(),
-  #  strip.text.x = element_blank()
-  #) +
-  facet_wrap(~Term, nrow=1) +
-  theme (plot.margin = margin(t = 18,  # Top margin
-                              r = 6,  # Right margin
-                              b = 6,  # Bottom margin
-                              l = 6) )
-
-sig_deseq_LFC_0.5_nolab_d = ggplot(subset(SigDeseq_LFCLevel.2_0.5 , !is.na(Level.2) & TrtSig== "Drought" ), aes (x=Level.2,y = TrtSig, fill =avgLFC)) +
-  geom_tile() +
-  geom_text(aes (label = round (avgLFC, 1))) +
-  scale_fill_gradient2(low = "red", high =  'blue', limits = c(-13,10), midpoint = 0) +
-  #scale_fill_manual(values = c( "#619EFF", "#ffc261"))  + theme_bw() +
-  #scale_fill_manual(values = c( "firebrick2", "cornflowerblue"))  + theme_bw() +
-  #scale_x_discrete(limits=rev, labels = c('Lin','Quad')) + 
-  theme_clean_mod3() +
-  geom_vline(xintercept=linevector , alpha = 0.4, linetype = "dotted") +
-  facet_wrap(~Term) +
-  scale_x_discrete(limits=rev, drop = FALSE) + 
-  ylab(NULL) +
-  coord_flip()   + theme(legend.position = "right") +
-  theme(axis.title.y=element_blank(),
-        axis.text.y=element_blank(),
-        axis.ticks.y=element_blank(),
-        legend.position = "none")  +
-  theme (plot.margin = margin(t = 18,  # Top margin
-                              r = 6,  # Right margin
-                              b = 6,  # Bottom margin
-                              l = 6) )
+ 
 
 
-grid_fig = ggarrange(numpresent_plot_a, numsig_plot_nolab_a, sig_deseq_LFC_0.5_nolab_a,
-          numpresent_plot_d, numsig_plot_nolab_d, sig_deseq_LFC_0.5_nolab_d,ncol = 6, widths = c(4.5,3,1.5,1.5,3,1.5),
-          labels = c ("Ambient", " ", " ", "Drought", " ", " "))      
-          #labels = "auto" )
+deseq_BOTH_siginanyway_withshape %>% filter (Shape_Amb == "Increase as it gets wetter") %>% 
+  slice_min(order_by = padj_Linear_amb, n = 5)
 
+# names(deseq_BOTH_siginanyway_withshape )
+# unique(deseq_BOTH_siginanyway_withshape $Shape_Amb )
+# p_forcompare_amb <- deseq_BOTH_siginanyway_withshape  %>% 
+#   mutate ( p_compare_amb = 
+#   case_when (Shape_Amb  == 'n/s linear trend' ~ NA,
+#              Shape_Amb == 'Increase as it gets wetter' ~ padj_Linear_amb, 
+#               Shape_Amb == 'Increase as it gets drier' ~ padj_Linear_amb,
+#              Shape_Amb == 'Hump shaped' ~ stat_Quadratic_amb)
+# )
+# 
 
-grid_fig
-
-fig4name <- paste0("Figures/Figure_4_", current_date, ".png")
-
-ggsave (fig4name, grid_fig ,  width =12, height = 6, unit = "in", dpi = 300)
-
-ggsave ("Figures/Figure_4.svg", grid_fig ,  width =12, height = 6,  dpi = 300)
-
+# table (deseq_sig_withshape$Shape_Amb)
+# deseq_sig_withshape %>% filter (quadratic_amb != "not sig quad") %>% View()
 ```
 
 #Analysis of KEGG level 2 gene functional categoriess 
@@ -1104,7 +1665,7 @@ strictControl <- lmerControl(optCtrl = list(
   xtol_abs = 1e-12,
   ftol_abs = 1e-12))
 
-megamod_lin <- lmer(Lev2Count~ Level.2*logWP*RainTrt + (1|plot) , data = lev2_sums_nocor,  REML=FALSE , control = strictControl)
+megamod_lin <- lmer(Lev2Count~ Level.2*logWP*RainTrt + (1|plot) , data = lev2_BOTH_nocor,  REML=FALSE , control = strictControl)
 
 #summary(megamod_lin)
 car::Anova(megamod_lin, type = "III") # level2 * logWP
@@ -1137,7 +1698,7 @@ megamod_lin_emmeans_avsD_sig$p.forfig = case_when(megamod_lin_emmeans_avsD_sig$p
 
 ## QUADRATIC level 2 model 
 ```{r}
-megamod_quad <- lmer(Lev2Count~Level.2*poly(logWP,2)*RainTrt + (1|plot)   , data = lev2_sums_nocor,  REML=FALSE , control = strictControl) #lmer #+ (1|plot)  + (1|Level.2)
+megamod_quad <- lmer(Lev2Count~Level.2*poly(logWP,2)*RainTrt + (1|plot)   , data = lev2_BOTH_nocor,  REML=FALSE , control = strictControl) #lmer #+ (1|plot)  + (1|Level.2)
 
 #summary(megamod_quad )
 #car::Anova(megamod_quad , type = "III")
@@ -1152,6 +1713,10 @@ megamod_quad_emtrends_WP = test (megamod_quad_emtrends_WP_init )
 megamod_quad_emtrends_WP$p.forfig = case_when(megamod_quad_emtrends_WP$p.value > 0.001 ~ paste ("=", round (megamod_quad_emtrends_WP$p.value, 3) ),
                                                   megamod_quad_emtrends_WP$p.value < 0.001 ~ "< 0.001" )
 
+megamod_quad_emtrends_WP 
+
+
+
 # do the shapes of the curves differ with raintrt? - emtrends
 megamod_quad_emtrends_WP_avsD_full =emtrends(megamod_quad,  ~RainTrt|Level.2, var = "logWP", max.degree=2) 
 megamod_quad_emtrends_WP_avsD_full
@@ -1163,6 +1728,9 @@ megamod_quad_emtrends_WP_avsD_sig = megamod_quad_emtrends_WP_avsD$contrasts %>% 
 # do the means  differ with raintrt? - emmeans
 megamod_quad_emmeans_avsD =emmeans(megamod_quad,  pairwise~RainTrt|Level.2, var = "logWP", max.degree=2, infer=TRUE) 
 megamod_quad_emmeans_avsD_sig = megamod_quad_emmeans_avsD$contrasts %>% as.data.frame () %>% filter (p.value < 0.1)
+megamod_quad_emmeans_avsD_sig$p.forfig = case_when(megamod_quad_emmeans_avsD_sig $p.value > 0.001 ~ paste ("=", round (megamod_quad_emmeans_avsD_sig $p.value, 3) ),
+                                                  megamod_quad_emmeans_avsD_sig $p.value < 0.001 ~ "< 0.001" )
+megamod_quad_emmeans_avsD %>% as.data.frame () 
 
 # list of sig for figures
 megamod_quad_emtrends_WP_sig = megamod_quad_emtrends_WP %>% filter (p.value<0.1)
@@ -1172,8 +1740,6 @@ megamod_quad_emtrends_WP_quad = megamod_quad_emtrends_WP %>% filter(p.value<0.05
 megamod_quad_emtrends_WP_lin = megamod_quad_emtrends_WP %>% filter(p.value<0.05 &  # list of those w/sig linear but NOT quadratic.
                                                                      degree == "linear" & 
                                                                      !Level.2 %in% megamod_quad_emtrends_WP_quad$Level.2)
-
-
 
 
 ```
@@ -1196,18 +1762,48 @@ plotdata_lin = emmip(
 # quad - significant
 plotdata_quad_sela <- plotdata_quad$data 
 plotdata_quad_sel <- plotdata_quad_sela %>% filter(Level.2 %in% megamod_quad_emtrends_WP_quad$Level.2)
+
 plotdata_quad_sel$ActualWP =10 ^(-plotdata_quad_sel$logWP)
+
+str (plotdata_quad_sel)
+plotdata_quad_sel = plotdata_quad_sel %>%  
+  mutate (Analysis = case_when (Level.2 %in% cazy_classes$CAZy_Class_Name ~ "CAZy", 
+                      Level.2 %in%  ko_level2_wspore$Level.2 ~ "KEGG" ) ) 
+ 
 
 # lin - significant linear fit but in quad model
 plotdata_lin_sela <- plotdata_lin$data
 plotdata_lin_sel <- plotdata_lin_sela %>% filter(Level.2 %in% megamod_quad_emtrends_WP_lin$Level.2)
 plotdata_lin_sel$ActualWP =10 ^(-plotdata_lin_sel$logWP)
+plotdata_lin_sel = plotdata_lin_sel%>%  
+  mutate (Analysis = case_when (Level.2 %in% cazy_classes$CAZy_Class_Name ~ "CAZy", 
+                      Level.2 %in%  ko_level2_wspore$Level.2 ~ "KEGG" ) )
 
 # significant linear fit (linear model, no quadratic term)
 plotdata_lin_sel_forlinfig <- plotdata_lin$data
 plotdata_lin_sel_forlinfig_good <- plotdata_lin_sel_forlinfig %>% filter(Level.2 %in% megamod_lin_emtrends_WP_sig$Level.2)
 plotdata_lin_sel_forlinfig_good$ActualWP =10 ^(-plotdata_lin_sel_forlinfig_good$logWP)
+plotdata_lin_sel_forlinfig_good = plotdata_lin_sel_forlinfig_good %>%  
+  mutate (Analysis = case_when (Level.2 %in% cazy_classes$CAZy_Class_Name ~ "CAZy", 
+                      Level.2 %in%  ko_level2_wspore$Level.2 ~ "KEGG" ) )
 
+
+
+plotdata_lin_sel = plotdata_lin_sel%>%
+  mutate(Level.2 = reorder(Level.2, Analysis)) 
+plotdata_quad_sel = plotdata_quad_sel%>%
+  mutate(Level.2 = reorder(Level.2, Analysis)) 
+
+# merge the sig genes (with level 2) in both Cazy and KEGG
+
+
+tight_wrap_labeller <- function(labels) {
+  text_to_keep <- labels$Level.2
+  wrapped_text <- lapply(text_to_keep, function(x) {
+    paste(strwrap(x, width = 30), collapse = "\n")
+  })
+  list(unlist(wrapped_text))
+}
 
 
 ```
@@ -1223,35 +1819,46 @@ WPplot_allfacets = ggplot() +  #  quadratic plot
              aes(x=ActualWP, y=yvar/1000, ymin=(yvar-SE)/1000, ymax=(yvar+SE)/1000, fill=RainTrt), alpha=.5, color="white") +
   geom_line(data=plotdata_lin_sel , 
             aes(x=ActualWP, y=yvar/1000, color=RainTrt ) ) +
-  geom_point(data=lev2_sums_nocor, aes(x=ActualWP, y=Lev2Count/1000,color=RainTrt)) +
+  geom_point(data=lev2_BOTH_nocor, aes(x=ActualWP, y=Lev2Count/1000,
+                                       color=RainTrt, shape = RainTrt)) +
   scale_color_manual(values = c( "#3281fb",  "#fb9900")) +
   scale_fill_manual(values = c( "#619EFF", "#fb9900"))  +
+  scale_shape_manual(values = c(16,24)) +
   scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) +
-  geom_text (data = megamod_quad_emtrends_WP_avsD_sig, aes (label =paste("WP * Trt: P = ",  round (p.value, 3))  ), x = 0, y = 70, hjust = 1,vjust =0) + # this works
-  #geom_text (data = megamod_quad_emtrends_WP_avsD_sig, aes (label =paste("A vs D:", "italic(y)==", round (p.value, 2))  ), parse=TRUE,x = -1, y = 50) + # thiss does not
-  #geom_text (data = megamod_quad_emtrends_WP_avsD_sig, aes (label =bquote(~"A vs D:"~italic(P))~p.value  ), x = -1, y = 50) +
-  #geom_text(data= filter(emtrends_megamod_results_sig, RainTrt=="Ambient"), aes(x=-3,y=0,label=p.value.label), size=3) + 
-  #geom_text(data= filter(emtrends_megamod_results_sig, RainTrt=="Drought"), aes(x=-1,y=0,label=p.value.label), size=3) + 
-  #geom_text( data = megamod_quad_emtrends_WP_avsD_sig , x=-3,y=0,aes(label = p.value) ) +
-          # x = -0.05, y=-0.3, label = bquote ("A vs D:"~italic(P) ~"= 0.012")  , color = "black",hjust=0, size = 4)  +
-  geom_text (data =megamod_quad_emtrends_WP_quad, aes (label =paste("WP: P",  p.forfig)  ), x = 0, y = 1, hjust =1, vjust =0) + 
-  geom_text (data =megamod_quad_emtrends_WP_lin, aes (label =paste("WP: P",  p.forfig)  ), x = 0, y = 1, hjust = 1, vjust = 0) + 
+  # p value for int. 
+   geom_text_npc (data =megamod_quad_emtrends_WP_quad,  # WP Q
+             aes (label =paste0("WP: P ",  p.forfig, "†") ,
+                  npcx = .95, npcy = .21 ),  hjust =1, vjust =0, size = 3) + 
+  geom_text_npc (data =megamod_quad_emtrends_WP_lin,  # WP L
+             aes (label =paste0("WP: P ",  p.forfig, "‡") ,
+                  npcx = .95, npcy = .21 ),  hjust = 1, vjust = 0, size = 3) + 
+   geom_text_npc( aes(npcx = .95, npcy = .11 , label =paste("Trt: P = ",   p.forfig) ),   # trt
+                 data = megamod_quad_emmeans_avsD_sig, 
+                 hjust = 1,vjust =0, size = 3) + 
+  geom_text_npc( aes(npcx = .95, npcy = .01 , label =paste("WP * Trt: P = ",  round (p.value, 3)) ),  
+                 data = megamod_quad_emtrends_WP_avsD_sig,  # int
+                 hjust = 1,vjust =0, size = 3) +  
+
   ylab("Total reads (x1000) KEGG Level 2") +
-  xlab(bquote(~Log[10] ~ "Water potential (bars)")  )+
+  xlab( "Water potential (bars)")  +
   expand_limits(y=0) +
   theme_clean_mod() + 
-  theme(legend.title=element_blank())+
-  theme(legend.position = c(0.9, 0.1)) +
-  facet_wrap(~ Level.2, scales = "free", labeller = label_wrap_gen(width = 25)) 
-
+  theme(legend.title=element_blank(), 
+        legend.position = c(0.9, 0.1) ,
+        strip.text = element_text(size = 8))+
+  facet_wrap(~Level.2, scales = "free",  labeller = label_wrap_gen(width = 25)) 
+ #facet_wrap(~ Analysis +Level.2, scales = "free",  labeller = label_wrap_gen(width = 25)) 
+  #facet_wrap(~ Level.2, scales = "free_y") #, labeller =  tight_wrap_labeller, drop = TRUE)
+#paste(Analysis, Level.2, sep = " — ")
 WPplot_allfacets
 
-# Create the filename with the date
-fig5Name <- paste0("Figures/Figure_5_", current_date, ".png")
 
-ggsave (fig5Name, WPplot_allfacets ,  width=13, height=12, units="in", dpi=300)
+# Create the filename with the date
+#fig5Name <- paste0("Figures/Figure_5_", current_date, ".png")
+
+#ggsave (fig5Name, WPplot_allfacets ,  width=13, height=12, units="in", dpi=300)
  
-ggsave ("Figures/Figure_5.svg", WPplot_allfacets ,  width=13, height=12,  dpi=300)
+ggsave ( here ("Figures/Figure_5.pdf" ), WPplot_allfacets ,  width=12, height=13,  dpi=300)
  
 
 WPplot_sigfacets = ggplot() +  #  quadratic plot 
@@ -1263,7 +1870,7 @@ WPplot_sigfacets = ggplot() +  #  quadratic plot
              aes(x=ActualWP, y=yvar/1000, ymin=(yvar-SE)/1000, ymax=(yvar+SE)/1000, fill=RainTrt), alpha=.5, color="white") + # error for lin
   geom_line(data=plotdata_lin_sel , 
             aes(x=ActualWP, y=yvar/1000, color=RainTrt ) ) + # line for quad
-  geom_point(data=lev2_sums_nocor %>% filter (Level.2 %in% plotdata_quad_sel$Level.2 | Level.2 %in% plotdata_lin_sel$Level.2  ), aes(x=ActualWP, y=Lev2Count/1000,color=RainTrt)) +
+  geom_point(data=lev2_BOTH_nocor %>% filter (Level.2 %in% plotdata_quad_sel$Level.2 | Level.2 %in% plotdata_lin_sel$Level.2  ), aes(x=ActualWP, y=Lev2Count/1000,color=RainTrt)) +
   scale_color_manual(values = c( "#3281fb",  "#fb9900")) +
   scale_fill_manual(values = c( "#619EFF", "#fb9900"))  +
   scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) +
@@ -1280,16 +1887,18 @@ WPplot_sigfacets = ggplot() +  #  quadratic plot
   xlab(bquote(~Log[10] ~ "Water potential (bars)")  )+
   expand_limits(y=0) +
   theme_clean_mod() + 
-  theme(legend.title=element_blank())+
-  theme(legend.position = c(0.9, 0.1)) +
-  facet_wrap(~ Level.2, scales = "free", labeller = label_wrap_gen(width = 25)) 
+  theme(legend.title=element_blank(), 
+        legend.position = c(0.9, 0.1) ,
+        strip.text = element_text(size = 10))+
 
-fig5_selName <- paste0("Figures/Figure_5_selpanels", current_date, ".png")
+  facet_wrap(~ Level.2, scales = "free", labeller = label_wrap_gen(width = 20, multi_line = T)) 
 
-ggsave (fig5_selName, WPplot_sigfacets ,  width=10, height=8, units="in", dpi=300)
+#fig5_selName <- paste0("Figures/Figure_5_selpanels", current_date, ".png")
+
+#ggsave (fig5_selName, WPplot_sigfacets ,  width=10, height=8, units="in", dpi=300)
 
 # svg
-ggsave ("Figures/Figure_5_selpanels.svg", WPplot_sigfacets ,  width=10, height=8,  dpi=300)
+ggsave (here ("Figures/Figure_5_selpanels.pdf" ), WPplot_sigfacets ,  width=10, height=8,  dpi=300)
 
 #ggsave("Figures/WPplot_allfacets_07282025.png", WPplot_allfacets, width=13, height=12, units="in", dpi=300)
 ```
@@ -1321,55 +1930,59 @@ my_fn <- function(data, mapping, method="p", use="pairwise", ...){
   colFn <- colorRampPalette(c("red", "white", "blue"), interpolate ='spline')
   fill <- colFn(100)[findInterval(corr, seq(-1, 1, length=100))]
   
-  ggally_cor(data = data, mapping = mapping, colour = I("black"),size =4, ...) + 
-    theme_void(base_family = "sans") +
+  ggally_cor(data = data, mapping = mapping, colour = I("black"),size =3, ...) + 
+    theme_void(base_family = "sans", base_size = 8) +
     theme(panel.background = element_rect(fill=fill),
           strip.background = element_rect(linetype = 0), strip.text = element_text())
 }
 
-names(lev2_sums_wide_sigcat)
-ggplot2::theme_set(theme_clean_mod2())
-head(lev2_sums_wide_sigcat)
+
+my_fn1<- function(data, mapping, method="p", use="pairwise", ...){
+  x <- eval_data_col(data, mapping$x) # grab data
+  y <- eval_data_col(data, mapping$y)
+  corr <- cor(x, y, method=method, use=use)   # calculate correlation
+  colFn <- colorRampPalette(c("red", "white", "blue"), interpolate ='spline')
+  fill <- colFn(100)[findInterval(corr, seq(-1, 1, length=100))]
+  
+  ggally_cor(data = data, mapping = mapping, colour = I("black"),size =3, ...) + 
+    theme_void(base_family = "sans", base_size=8) +
+    theme(panel.background = element_rect(fill=fill),
+          strip.text.x = element_blank(),  
+          strip.background.x = element_blank() )
+}
 
 
-lev2_sums_wide_sigcat_ordered = lev2_sums_wide_sigcat[, c ("SampleID"   ,   "RainTrt"   ,  "logWP"   ,  "ActualWP"   ,   "WP_categorical"  ,  "CO2_eq" ,"qCO2"  ,"Membrane transport","Cell motility"  ,"Carbohydrate metabolism" ,"Amino acid metabolism", "Metabolism of cofactors and vitamins" ,"Signal transduction" ,   "Transcription" , "Folding, sorting and degradation" ,  "Environmental adaptation" ,  "Biofilm production"      )]
-lev2_sums_wide_sigcat_ordered_cats = c ("Membrane transport","Cell motility"  ,"Carbohydrate metabolism" ,"Amino acid metabolism", "Metabolism of cofactors and vitamins" ,"Signal transduction" ,   "Transcription" , "Folding, sorting and degradation" ,  "Environmental adaptation" ,  "Biofilm production"      )
 
-lev2_sums_wide_sigcat_ordered   %>% group_by (RainTrt) %>% summarize(across(all_of(lev2_sums_wide_sigcat_ordered_cats), mean))  %>% t() %>% knitr::kable(digits=0)
-lev2_sums_wide_sigcat_div1000_orderedd = lev2_sums_wide_sigcat_ordered %>%  select (lev2_sums_wide_sigcat_ordered_cats) /1000 
+
+lev2_sums_wide_sigcat_ordered = lev2_sums_wide_sigcat[, c ("SampleID"   ,   "RainTrt"   ,  "logWP"   ,  "ActualWP"   ,   "WP_categorical"  ,  "CO2_eq" ,"qCO2"  ,"Membrane transport","Cell motility"  ,"Carbohydrate metabolism" , "Glycoside Hydrolases" ,"Amino acid metabolism", "Metabolism of cofactors and vitamins" ,"Energy metabolism" ,"Signal transduction" ,   "Transcription" , "Cell growth and death", "Folding, sorting and degradation" ,  "Environmental adaptation" ,  "Biofilm production"      )]
+lev2_sums_wide_sigcat_ordered_cats = c ("Membrane transport","Cell motility"  ,"Carbohydrate metabolism" ,"Glycoside Hydrolases" ,"Amino acid metabolism", "Metabolism of cofactors and vitamins", "Energy metabolism" ,"Signal transduction" ,   "Transcription" , "Cell growth and death", "Folding, sorting and degradation" ,  "Environmental adaptation" ,  "Biofilm production"      )
+
+lev2_sums_wide_sigcat_ordered   %>% 
+  group_by (RainTrt) %>% 
+  summarize(across(all_of(lev2_sums_wide_sigcat_ordered_cats), mean))  %>% 
+  t() %>% 
+  knitr::kable(digits=0)
+lev2_sums_wide_sigcat_div1000_orderedd = lev2_sums_wide_sigcat_ordered %>%  
+  select (lev2_sums_wide_sigcat_ordered_cats) /1000 
+
 min(lev2_sums_wide_sigcat_div1000_orderedd  )
 names (lev2_sums_wide_sigcat_div1000_orderedd )
 
 
 cor_lev2_plot = GGally::ggpairs(lev2_sums_wide_sigcat_div1000_orderedd,
-                                    mapping = ggplot2::aes(colour= substr(lev2_sums_wide_sigcat_ordered$RainTrt, 1, 1)) ,
-                                    upper = list(continuous = my_fn) ,
+                                    mapping = ggplot2::aes(
+                                      colour= substr(lev2_sums_wide_sigcat_ordered$RainTrt, 1, 1)) ,
+                                    upper = list(continuous = wrap (my_fn, digits=2)  ) ,
                                     lower = list (continuous = wrap ("points" , alpha = 0.7)) ,
                                     diag = list( continuous = wrap("densityDiag", alpha=0.5 )), 
-                                    labeller = label_wrap_gen(width = 15))   +
+                                    labeller = label_wrap_gen(width = 15) , digits = 2,)   +
   scale_color_manual(values = c( "#3281fb",  "#fb9900")) +
   scale_fill_manual(values = c( "#619EFF", "#fb9900"))  +
-  theme(axis.text.x = element_text(angle = 90, hjust = 1))
+  theme(axis.text.x = element_text(angle = 90, hjust = 1), base_size = 8)
 
 
 fsd = ko_counts_lev2 %>% filter (Level.2 =="Folding, sorting and degradation")
-#ko_desc %>% filter (KO %in% fsd$KO) %>% View()
 
-deseq_sig_gwc %>% filter ( abs(log2FoldChange) > 0.5 & str_detect(ko_description, "HSP" ))
-deseq_sig_gwc_wLev2 %>% filter ( abs(log2FoldChange) > 0.5 & Level.2 =="Folding, sorting and degradation")
-
-# svglite("Figures/correlation_plot.svg", width = 12,height = 12)
-# cor_lev2_plot
-# dev.off()
-
-fig6Name <- paste0("Figures/Figure_6_", current_date, ".png")
-
-cor_lev2_plot
-
-ggsave(fig6Name, cor_lev2_plot,width = 11.5,height = 11.5, units = "in" , dpi =300)
-
-# svg
-ggsave("Figures/Figure_6.svg", cor_lev2_plot,width = 11.5,height = 11.5, dpi =300)
 
 ```
 
@@ -1378,46 +1991,206 @@ ggsave("Figures/Figure_6.svg", cor_lev2_plot,width = 11.5,height = 11.5, dpi =30
 
 ```{r}
 
-
 head(lev2_sums_wide_sigcat_ordered)
 
-# what I want is to... i dont know
-
-
-ggduo (lev2_sums_wide_sigcat_ordered %>%  filter (RainTrt=="Ambient"),  lev2_sums_wide_sigcat_ordered_cats, "CO2_eq" , 
-       mapping = ggplot2::aes(colour= substr(lev2_sums_wide_sigcat_ordered$RainTrt, 1, 1)) ,
+ggduo (lev2_sums_wide_sigcat_ordered ,  lev2_sums_wide_sigcat_ordered_cats, "CO2_eq" , 
+       mapping = ggplot2::aes(colour= RainTrt) ,
        types = list(continuous = my_fn)) 
+names (lev2_sums_wide_sigcat_ordered )
 
 
-ggcorr_wco2_amb = ggduo (lev2_sums_wide_sigcat_ordered %>%  filter (RainTrt=="Ambient"),  lev2_sums_wide_sigcat_ordered_cats, "CO2_eq" , 
-       #mapping = ggplot2::aes(colour= substr(lev2_sums_wide_sigcat_ordered$RainTrt, 1, 1)) ,
-       types = list(continuous = my_fn)) 
-#cor(ggcorr_wco2_amb) %>% as.data.frame() %>%  select(RainTrt)
+names (lev2_sums_wide_sigcat_ordered   )
+ggcorr_wco2_amb = ggduo(
+  data = lev2_sums_wide_sigcat_ordered %>% filter(RainTrt == "Ambient"),
+  columnsX = lev2_sums_wide_sigcat_ordered_cats,
+  columnsY = "CO2_eq",
+  labeller = labeller(   .rows = as_labeller(c("CO2_eq" = "Ambient"))    ),
+  types = list(continuous = my_fn1) ) + 
+  theme(
+    strip.background.x = element_blank(),
+    strip.text.x       = element_blank(),
+    
+    strip.background.y = element_rect(fill = "grey90", color = NA),
+    strip.text.y       = element_text(size = 8, face = "bold")
+  )
+
+
+ggcorr_wco2_drt = ggduo(
+  data = lev2_sums_wide_sigcat_ordered %>% filter(RainTrt == "Drought"),
+  columnsX = lev2_sums_wide_sigcat_ordered_cats,
+  columnsY = "CO2_eq",
+  labeller = labeller(   .rows = as_labeller(c("CO2_eq" = "Drought"))    ),
+  types = list(continuous = my_fn1) ) + 
+  theme(
+    strip.background.x = element_blank(),
+    strip.text.x       = element_blank(),
+    
+    strip.background.y = element_rect(fill = "grey90", color = NA),
+    strip.text.y       = element_text(size = 8, face = "bold")
+  )
 
 
 
+# these are  the values for ambient
+ggduo(
+  data = lev2_sums_wide_sigcat_ordered %>% filter(RainTrt == "Ambient"),
+  columnsX = lev2_sums_wide_sigcat_ordered_cats,
+  columnsY = "CO2_eq",
+  types = list(continuous = my_fn1) ) + 
+  theme(
+    strip.background.x = element_blank(),
+    strip.text.x       = element_blank(),
+    
+    strip.background.y = element_rect(fill = "grey90", color = NA),
+    strip.text.y       = element_text(size = 9, face = "bold")
+  )
 
-ggcorr_wco2_drt = ggduo (lev2_sums_wide_sigcat_ordered %>%  filter (RainTrt=="Drought"),  lev2_sums_wide_sigcat_ordered_cats, "CO2_eq" , 
-       #mapping = ggplot2::aes(colour= substr(lev2_sums_wide_sigcat_ordered$RainTrt, 1, 1)) ,
-       types = list(continuous = my_fn)) 
+# these are  the values for drought
+ggduo(
+  data = lev2_sums_wide_sigcat_ordered %>% filter(RainTrt == "Drought"),
+  columnsX = lev2_sums_wide_sigcat_ordered_cats,
+  columnsY = "CO2_eq",
+  types = list(continuous = my_fn1) ) + 
+  theme(
+    strip.background.x = element_blank(),
+    strip.text.x       = element_blank(),
+    
+    strip.background.y = element_rect(fill = "grey90", color = NA),
+    strip.text.y       = element_text(size = 9, face = "bold")
+  )
 
-fig6aName <- paste0("Figures/Figure_6a_", current_date, ".png")
-ggsave (fig6aName , plot= ggcorr_wco2_amb, width = 11.5,height = 1, units = "in" , dpi =300)
 
-# ssvg
-ggsave ("Figures/Figure_6a.svg" , plot= ggcorr_wco2_amb, width = 11.5,height = 1, units = "in" , dpi =300)
+g1 <- ggmatrix_gtable(cor_lev2_plot) 
+g2 <- ggmatrix_gtable(ggcorr_wco2_amb)
+g3 <- ggmatrix_gtable(ggcorr_wco2_drt)
 
-fig6dName <- paste0("Figures/Figure_6d_", current_date, ".png")
-ggsave (fig6dName , plot= ggcorr_wco2_drt, width = 11.5,height = 1, units = "in" , dpi =300)
 
-#ssvg
-ggsave ("Figures/Figure_6d.svg" , plot= ggcorr_wco2_drt, width = 11.5,height = 1, units = "in" , dpi =300)
+combined_plot <- wrap_elements(g1) / 
+                  wrap_elements(g2) / 
+                  wrap_elements(g3)
 
-cor.results =lev2_sums_nocor %>%
-                filter (Level.2 %in% lev2_sums_wide_sigcat_ordered_cats) %>% 
-                group_by(Level.2, RainTrt) %>%
-                rstatix::cor_test(CO2_eq,Lev2Count, method = "pearson")
+# gridExtra::grid.arrange(g1, g2, g3, ncol = 1)
+
+aligned_grobs <-cowplot::align_plots(g1, g2, g3, align = "v", axis = "lr")
+
+figure_six <- cowplot::plot_grid(
+  aligned_grobs[[1]], 
+  aligned_grobs[[2]], 
+  aligned_grobs[[3]], 
+  ncol = 1,
+  labels = c("(A)", "(B)", "") ,
+  rel_heights = c(13, 1, 1) # Adjust relative height per plot if needed
+)
+
+ggsave(here ("Figures/Figure_6.pdf" ), plot = figure_six, width = 12.5, height = 13, units = "in", dpi = 300)
+
+head (deseq_BOTH_siginanyway )
+deseq_BOTH_siginanyway  %>% filter (Dif_Amb_Drt_quad != "n/s" )
 
 ```
+
+
+dif slopes for supplement 
+```{r}
+difSlope = deseq_BOTH_siginanyway  %>% filter (Dif_Amb_Drt_Lin != "n/s" | Dif_Amb_Drt_quad != "n/s" )
+
+difSlope_lin = deseq_BOTH_siginanyway  %>% filter (Dif_Amb_Drt_Lin != "n/s" )
+difSlope_quad = deseq_BOTH_siginanyway  %>% filter (Dif_Amb_Drt_quad != "n/s" )
+
+
+difSlope  %>%  merge ( both_desc, by = "gene", all.x = T )
+
+names(counts)
+names(counts_cazy)
+
+counts_both = bind_rows(counts %>% 
+                       dplyr::rename (gene = KO) , 
+                     counts_cazy %>% 
+                       dplyr::rename (gene = cazy), 
+                     )
+
+difslpe_fig =counts_both %>% 
+  filter (gene %in%  difSlope$gene) %>% 
+  ggplot (aes (x = ActualWP, y = deseq_counts, color = RainTrt, shape = RainTrt)) +
+  geom_point() +
+  geom_smooth(data = counts_both %>% 
+  filter (gene %in%  difSlope_lin$gene) , 
+  method = "lm" ) +
+  scale_shape_manual(values = c(16,24)) +
+  geom_smooth(data = counts_both %>% 
+  filter (gene %in%  difSlope_quad$gene) , 
+  method = "lm",formula = y ~ poly(x, 2) ) +
+  theme_clean_mod() +
+  scale_color_manual(values = c( "#3281fb",  "#fb9900")) +
+  facet_wrap(~gene, scales = "free_y") + 
+  scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) 
+
+ggsave ( here("Figures/Sup_difsloope.png") , difslpe_fig ,width =10, height = 7, unit = "in", dpi = 300)
+
+
+write.csv(both_Class, here ("categories_both.csv"))
+
+
+```
+```{r}
+
+deseq_BOTH_siginanyway_withshape %>% filter (direction_amb != "n/s linear trend") %>% 
+  ggplot (aes (x = log2FoldChange_Linear_amb, y = padj_Linear_amb, color = direction_amb)) +
+  geom_point()
+
+deseq_BOTH_siginanyway_withshape %>% 
+  ggplot (aes (x = log2FoldChange_Linear_amb, y = padj_Linear_amb, color = direction_amb)) +
+  geom_point()
+
+shapes_long <- deseq_BOTH_siginanyway_withshape  %>% 
+  select (gene,Shape_Amb, Shape_Drt) %>% 
+  pivot_longer(cols = c (Shape_Amb, Shape_Drt) ,names_to = "RainTrt" , values_to = "Shape") %>% 
+  mutate(RainTrt = case_when ( RainTrt =="Shape_Amb" ~ "Ambient",
+                 RainTrt == "Shape_Drt" ~ "Drought" ))
+
+counts_both_withshape <- counts_both %>% 
+  filter (gene %in%  deseq_BOTH_siginanyway_withshape$gene) %>% 
+  merge(shapes_long, by = c ("gene", "RainTrt")) 
+
+table (counts_both_withshape$Shape)
+siggene_shapes = counts_both_withshape %>% 
+  ggplot (aes (x = ActualWP, y = deseq_counts, color = RainTrt,fill= RainTrt)) +
+  
+  geom_smooth (data= counts_both_withshape %>% filter (Shape %in% c ("Hump shaped", 
+                                                                     "Hump shaped increasing as it gets drier",  
+                                                                     "Hump shaped increasing with WP",
+                                                                     "U shaped") ),
+               method = "lm" , formula = y ~ poly(x, 2) , color = "black", linewidth = 0.3 , alpha = 0.5 ) +
+  geom_smooth (data= counts_both_withshape %>% filter (Shape %in% c ("Increase as it gets drier", 
+                                                                     "Increase as it gets wetter" ) ),
+               method = "lm",color = "black", linewidth = 0.3 , alpha = 0.5   ) +
+  geom_point(size = 0.3)  +
+  scale_x_continuous(trans = ggforce::trans_reverser('log10'), labels = label_trueminus) +
+  scale_fill_manual(values = c( "#3281fb",  "#fb9900")) +
+  scale_color_manual(values = c( "#3281fb",  "#fb9900")) +
+  ggnewscale::new_scale_color() +
+
+   # geom_text_npc( data = counts_both_withshape %>% filter (RainTrt == "Ambient" ) ,
+   #                                                         aes(npcx = 0.1, npcy = 0.9, 
+   #                                                             label =paste("A",Shape) , color = Shape),
+   #                hjust = 0, vjust = 0, size = 1.5) +
+   # 
+   #   geom_text_npc( data = counts_both_withshape %>% filter (RainTrt == "Drought" ) ,
+   #                                                         aes(npcx = 0.1, npcy = 0.8, 
+   #                                                             label =paste("D",Shape) , color = Shape),
+   #                hjust = 0, vjust = 0, size = 1.5) +
+   # 
+  facet_wrap (~gene, scales = "free") + theme_void()
+  
+  
+  
+
+ggsave(here ("Figures/Sup_allgeneshapes.pdf"), plot =siggene_shapes, width = 13.5, height = 13.5, units = "in")
+
+
+
+```
+
+
 
 
